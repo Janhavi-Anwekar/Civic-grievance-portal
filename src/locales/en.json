@@ -1,0 +1,552 @@
+{
+  "brand": {
+    "name": "JanSetu",
+    "tagline": "Civic Grievance Redressal Portal",
+    "prototypeBadge": "Phase-1 UI Prototype",
+    "prototypeNotice": "Frontend UI Prototype: Displayed records, statistics, and voice/AI interactions use demonstration data. No backend, database, or live AI models are connected yet."
+  },
+  "nav": {
+    "home": "Home",
+    "departments": "Departments",
+    "trackComplaint": "Track Complaint",
+    "guidelines": "Guidelines / How to Use",
+    "aboutUs": "About Us",
+    "login": "Login",
+    "register": "Register",
+    "profile": "My Profile",
+    "logout": "Logout",
+    "registerComplaint": "Register Complaint",
+    "officerDashboard": "Officer Desk",
+    "adminDashboard": "Admin Console",
+    "languageLabel": "Language",
+    "menuOpen": "Open navigation menu",
+    "menuClose": "Close navigation menu"
+  },
+  "languages": {
+    "en": "English",
+    "hi": "हिंदी",
+    "mr": "मराठी"
+  },
+  "common": {
+    "loading": "Loading portal information...",
+    "errorTitle": "Something went wrong",
+    "retry": "Try Again",
+    "emptyTitle": "No records found",
+    "back": "Back",
+    "save": "Save Changes",
+    "cancel": "Cancel",
+    "submit": "Submit",
+    "search": "Search",
+    "clearFilters": "Clear Filters",
+    "viewDetails": "View Details",
+    "optional": "Optional",
+    "required": "Required",
+    "demoOnly": "Demo Data",
+    "placeholderContact": "Demonstration Placeholder",
+    "notSpecified": "Not specified",
+    "date": "Date",
+    "all": "All"
+  },
+  "home": {
+    "heroBadge": "Multilingual Citizen Service Portal",
+    "heroTitle": "Your Voice, Your City, Your Change.",
+    "heroSubtitle": "Report civic problems, connect with the concerned government departments, and track your complaints through a single platform.",
+    "ctaRegister": "Register a Complaint",
+    "ctaTrack": "Track Existing Complaint",
+    "quickAccess": {
+      "title": "Quick Complaint Access",
+      "subtitle": "Start your grievance in your preferred language using text or voice preview.",
+      "tabWrite": "Write Your Complaint",
+      "tabRecord": "Record Your Complaint",
+      "tabDepartment": "Select a Department",
+      "writePlaceholder": "Briefly describe the civic issue (e.g., water leakage, broken streetlight, garbage pickup delay)...",
+      "selectDeptLabel": "Choose the concerned government department (optional)",
+      "notSureDept": "Not sure — let future AI classification assist",
+      "ctaButton": "Register Complaint",
+      "voiceHint": "UI Prototype: Mock microphone recording with sample transcript preview."
+    },
+    "howItWorks": {
+      "title": "How It Works",
+      "subtitle": "A transparent four-step workflow designed to guide every citizen grievance from submission to verified resolution.",
+      "step1Title": "1. Submit Complaint",
+      "step1Desc": "Enter your complaint details in English, Hindi, or Marathi, or use the voice input interface.",
+      "step2Title": "2. AI Understands Your Complaint",
+      "step2Desc": "Planned AI functionality will understand complaints in Marathi, Hindi, or English and extract structured details.",
+      "step2Badge": "Planned AI Capability",
+      "step3Title": "3. Department Assignment",
+      "step3Desc": "The complaint is categorized using the grievance master and forwarded to the appropriate department.",
+      "step4Title": "4. Track Resolution",
+      "step4Desc": "Monitor real-time status updates, timeline milestones, and verified resolution details."
+    },
+    "stats": {
+      "title": "Portal Overview & Demonstration Metrics",
+      "badge": "Prototype Demonstration Data (Sample Metrics)",
+      "disclaimer": "Figures below are sample prototype values for UI demonstration and do not represent actual government performance.",
+      "total": "Total Complaints Registered",
+      "resolved": "Complaints Resolved",
+      "inProgress": "Currently In Progress",
+      "departments": "Departments Available"
+    },
+    "quickLinks": {
+      "title": "Important Quick Links",
+      "subtitle": "Direct access to essential citizen services and guidance.",
+      "registerTitle": "Register a Complaint",
+      "registerDesc": "File a text or voice civic grievance with supporting details.",
+      "trackTitle": "Track a Complaint",
+      "trackDesc": "Check current status and department updates securely.",
+      "departmentsTitle": "View Departments",
+      "departmentsDesc": "Browse all 19 civic and district government departments.",
+      "guidelinesTitle": "Complaint Guidelines",
+      "guidelinesDesc": "Step-by-step instructions and FAQs in 3 languages.",
+      "supportTitle": "User Support",
+      "supportDesc": "Get help with registration, language settings, or tracking."
+    }
+  },
+  "departments": {
+    "title": "Government Departments Directory",
+    "subtitle": "Browse all 19 government departments and grievance categories before registering your complaint.",
+    "searchPlaceholder": "Search department name, service, or complaint type...",
+    "allDomains": "All Categories",
+    "domains": {
+      "infrastructure": "Infrastructure & Roads",
+      "utilities": "Water & Electricity",
+      "health_sanitation": "Health & Sanitation",
+      "social_welfare": "Social Welfare & Education",
+      "governance_safety": "Governance & Public Safety",
+      "agriculture_food": "Agriculture & Civil Supplies"
+    },
+    "notSureTitle": "Unsure which department handles your issue?",
+    "notSureDesc": "You can still register your complaint without choosing a department. Future AI-based classification will assist with identifying the right department.",
+    "notSureCta": "Register Without Selecting Department",
+    "commonComplaintsLabel": "Common Complaints Handled",
+    "servicesLabel": "Key Services",
+    "registerWithDept": "Register Complaint",
+    "viewDetails": "View Details",
+    "emptySearch": "No departments match your search criteria.",
+    "details": {
+      "backToDirectory": "Back to Departments Directory",
+      "codeLabel": "Department Code",
+      "overviewTitle": "Department Overview",
+      "servicesTitle": "Services Handled",
+      "grievancesTitle": "Common Grievance Types",
+      "subcategoriesTitle": "Grievance Subcategories & Policy Routing",
+      "autoEligible": "Historical Reference Eligible",
+      "humanReview": "Mandatory Human Review",
+      "contactTitle": "Contact Information (Demonstration Placeholders)",
+      "contactNotice": "Verified official phone numbers, emails, and office addresses will be populated in backend integration. Below are clearly marked demonstration placeholders.",
+      "phone": "Demo Phone",
+      "email": "Demo Email",
+      "office": "Demo Office Location",
+      "hours": "Working Hours"
+    }
+  },
+  "voice": {
+    "title": "Voice Complaint Interface",
+    "subtitle": "Record your grievance naturally in English, Hindi, or Marathi (UI prototype mock simulation).",
+    "mockLanguageLabel": "Sample Voice Simulation Language",
+    "startRecording": "Start Recording",
+    "stopRecording": "Stop Recording",
+    "recordingActive": "Recording in progress (Demo simulation)...",
+    "reRecord": "Record Again",
+    "audioPreview": "Simulated Audio Preview",
+    "transcriptLabel": "Transcript Preview (Editable)",
+    "transcriptPlaceholder": "Your transcribed complaint text will appear here after stopping the mock recording...",
+    "applyTranscript": "Use Transcript in Complaint Form",
+    "appliedBadge": "Applied to complaint description",
+    "futurePipelineNote": "Future Pipeline: Audio will be transcribed locally via faster-whisper and structured into JSON using Qwen 3.5 4B on Ollama."
+  },
+  "complaintForm": {
+    "title": "Register a Civic Complaint",
+    "subtitle": "Provide clear details so your grievance reaches the right government department smoothly.",
+    "autofillBanner": "Your saved profile details have been pre-filled. You may edit them if needed.",
+    "step1": "1. Citizen Details",
+    "step2": "2. Complaint & Voice Input",
+    "step3": "3. Review & Submit",
+    "citizenSection": "Citizen Information",
+    "fullName": "Full Name",
+    "mobileNumber": "Mobile Number",
+    "age": "Age",
+    "gender": "Gender",
+    "genders": {
+      "male": "Male",
+      "female": "Female",
+      "other": "Other",
+      "prefer_not_to_say": "Prefer not to say"
+    },
+    "residentialAddress": "Residential Address",
+    "preferredLanguage": "Preferred Language",
+    "complaintSection": "Complaint Information",
+    "inputModeText": "Write Complaint",
+    "inputModeVoice": "Voice Complaint",
+    "complaintInputLanguage": "Complaint Writing Language",
+    "complaintInputLanguageHint": "Defaults to your portal language, but you may write your complaint in English, Hindi, or Marathi.",
+    "complaintTitle": "Complaint Title",
+    "complaintTitlePlaceholder": "Short summary of the issue (optional)",
+    "complaintDescription": "Complaint Description",
+    "complaintDescriptionPlaceholder": "Describe the problem clearly: what happened, since when, and exact landmark...",
+    "locationSection": "Location Details",
+    "complaintLocation": "Complaint Location / Landmark",
+    "complaintLocationPlaceholder": "Street name, landmark, or building near the issue",
+    "city": "City / Town",
+    "area": "Area / Locality",
+    "wardNumber": "Ward Number",
+    "duration": "Duration of the Problem",
+    "durationPlaceholder": "e.g., 3 days, 2 weeks",
+    "affectedCount": "Affected People / Households",
+    "preferredDepartment": "Preferred Department",
+    "letAiDecide": "Not Sure — Route for Future AI Categorization",
+    "uploadImages": "Upload Supporting Images",
+    "uploadHint": "Optional. Selected images stay locally in your browser preview for this UI prototype.",
+    "removeImage": "Remove",
+    "reviewButton": "Review Complaint",
+    "editButton": "Edit Information",
+    "confirmSubmitButton": "Confirm and Submit",
+    "reviewTitle": "Review Your Complaint Before Submission",
+    "reviewSubtitle": "Please verify your personal, location, and grievance details below.",
+    "validation": {
+      "fullNameRequired": "Please enter your full name.",
+      "mobileInvalid": "Please enter a valid 10-digit mobile number.",
+      "addressRequired": "Please enter your residential address.",
+      "descriptionRequired": "Please enter or record a complaint description (minimum 15 characters).",
+      "locationRequired": "Please specify the complaint location.",
+      "cityRequired": "Please enter the city or town.",
+      "areaRequired": "Please enter the area or locality.",
+      "durationRequired": "Please mention how long this problem has existed."
+    },
+    "success": {
+      "badge": "Prototype Submission Recorded",
+      "title": "Complaint Registered Successfully (Demo)",
+      "subtitle": "Your grievance has been logged in this browser demonstration session. No live government backend was contacted.",
+      "complaintIdLabel": "Demonstration Complaint ID",
+      "statusLabel": "Current Status",
+      "assignedNote": "Assigned Route",
+      "trackNow": "Track This Complaint",
+      "viewProfile": "Go to My Profile",
+      "registerAnother": "Register Another Complaint"
+    }
+  },
+  "status": {
+    "submitted": "Submitted",
+    "under_review": "Under Review",
+    "assigned": "Assigned to Department",
+    "in_progress": "In Progress",
+    "awaiting_citizen": "Awaiting Citizen Response",
+    "resolved": "Resolved",
+    "closed": "Closed",
+    "rejected": "Rejected"
+  },
+  "urgency": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "critical": "Critical"
+  },
+  "timeline": {
+    "submitted": "Complaint Submitted",
+    "reviewed": "Complaint Reviewed",
+    "assigned": "Department Assigned",
+    "in_progress": "Work In Progress",
+    "resolution_updated": "Resolution Updated",
+    "resolved": "Complaint Resolved"
+  },
+  "auth": {
+    "loginTitle": "Sign In to JanSetu",
+    "loginSubtitle": "Access your citizen profile, track complaints, or preview officer and admin workflows.",
+    "identifierLabel": "Mobile Number or Email",
+    "identifierPlaceholder": "Enter 10-digit mobile or email",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "Enter your password",
+    "forgotPassword": "Forgot Password?",
+    "loginButton": "Login",
+    "noAccount": "Don't have an account?",
+    "registerLink": "Register as Citizen",
+    "demoAccountsTitle": "Quick Role-Based Prototype Preview",
+    "demoAccountsNote": "For Phase-1 frontend demonstration only. Production authentication and authorization must be enforced on the backend.",
+    "loginAsCitizen": "Demo Citizen",
+    "loginAsOfficer": "Demo Dept. Officer",
+    "loginAsAdmin": "Demo Administrator",
+    "registerTitle": "Create Citizen Account",
+    "registerSubtitle": "Register once to auto-fill complaint forms and monitor all your grievances.",
+    "confirmPasswordLabel": "Confirm Password",
+    "consentText": "I agree to the Citizen Portal Terms of Use and Privacy Notice (Prototype Demonstration).",
+    "registerButton": "Continue to OTP Verification",
+    "alreadyHaveAccount": "Already have an account?",
+    "loginLink": "Sign In",
+    "otp": {
+      "title": "Mobile OTP Verification (UI Prototype)",
+      "subtitle": "Enter the 6-digit verification code for your mobile number.",
+      "demoHint": "Prototype hint: Enter 123456 to simulate successful OTP verification.",
+      "inputLabel": "6-Digit OTP",
+      "verifyButton": "Verify & Complete Registration",
+      "resendButton": "Resend OTP",
+      "resentMessage": "A new demo OTP (123456) has been triggered.",
+      "invalidOtp": "Invalid OTP. Please enter 123456 for this UI demonstration.",
+      "verifiedBadge": "Mobile Verified (Demo)"
+    },
+    "forgotModal": {
+      "title": "Reset Password (UI Demo)",
+      "subtitle": "Enter your registered mobile number or email to simulate a password reset OTP.",
+      "sendButton": "Send Reset OTP",
+      "successMessage": "Demonstration reset instructions simulated. You may return to login."
+    },
+    "errors": {
+      "identifierRequired": "Please enter your mobile number or email.",
+      "passwordRequired": "Please enter your password.",
+      "nameRequired": "Full name is required.",
+      "mobileInvalid": "Enter a valid 10-digit mobile number.",
+      "passwordMin": "Password must be at least 6 characters.",
+      "passwordMismatch": "Passwords do not match.",
+      "consentRequired": "Please accept the terms and privacy notice to continue."
+    }
+  },
+  "profile": {
+    "title": "Citizen Profile & Grievances",
+    "subtitle": "Manage your personal details, language preference, and track all submitted complaints.",
+    "loginRequiredTitle": "Sign in to view your Profile",
+    "loginRequiredDesc": "Please log in or use a Demo Citizen account to view your saved profile and complaint history.",
+    "overviewTitle": "Profile Overview",
+    "editProfile": "Edit Profile",
+    "saveSuccess": "Profile updated and preferred language synced.",
+    "complaintsTitle": "My Previous Complaints",
+    "searchPlaceholder": "Search by Complaint ID or title...",
+    "filters": {
+      "all": "All Complaints",
+      "pending": "Pending",
+      "in_progress": "In Progress",
+      "resolved": "Resolved",
+      "closed": "Closed"
+    },
+    "columns": {
+      "id": "Complaint ID",
+      "title": "Complaint Title",
+      "category": "Category & Subcategory",
+      "department": "Assigned Department",
+      "registeredDate": "Registered Date",
+      "status": "Status",
+      "urgency": "Urgency",
+      "lastUpdated": "Last Updated"
+    },
+    "emptyComplaints": "No complaints match your selected filter.",
+    "newComplaintBtn": "Register New Complaint"
+  },
+  "complaintDetail": {
+    "backToProfile": "Back to My Profile",
+    "notFound": "Complaint record not found in this demonstration session.",
+    "idLabel": "Complaint ID",
+    "originalLanguage": "Original Language",
+    "englishTranslation": "English Translation",
+    "fullDescription": "Full Complaint Description",
+    "registeredDate": "Registered Date",
+    "assignedDepartment": "Assigned Department",
+    "assignedOfficer": "Officer / Desk Assignment",
+    "timelineTitle": "Resolution Timeline",
+    "pendingStep": "Pending",
+    "aiProposalTitle": "AI Historical Reference (Proposal Only — Not Official Resolution)",
+    "aiProposalBadge": "Historical RAG Reference",
+    "verifiedResolutionTitle": "Officially Verified Resolution Details",
+    "verifiedResolutionBadge": "Verified by Authorized Department",
+    "actionTaken": "Action Taken",
+    "howResolved": "How It Was Resolved",
+    "departmentResponsible": "Responsible Department",
+    "resolutionDate": "Resolution Date",
+    "actualDuration": "Actual Time Taken",
+    "officialNotes": "Official Resolution Notes",
+    "unresolvedStatusTitle": "Current Progress & Next Action",
+    "noFakeHistoryNote": "No historical resolution is fabricated for unresolved grievances. Official resolution details appear only after authorized officer verification.",
+    "contactTitle": "Assigned Department Contact Details",
+    "contactDisclaimer": "Contact details below are demonstration placeholders pending verified directory data."
+  },
+  "track": {
+    "title": "Track Your Complaint",
+    "subtitle": "Verify your Complaint ID and registered mobile number to check live status without exposing private citizen details publicly.",
+    "idLabel": "Complaint ID / Tracking ID",
+    "idPlaceholder": "e.g., CR-2026-1042",
+    "mobileLabel": "Registered Mobile Number",
+    "mobilePlaceholder": "Enter 10-digit registered mobile",
+    "verifyButton": "Verify & Track Complaint",
+    "privacyNote": "Privacy Protection: Private citizen details (address, full name, phone) are hidden on public tracking views.",
+    "sampleHelpersTitle": "Try Sample Demonstration Records",
+    "notFoundError": "No complaint found with that Tracking ID.",
+    "mismatchError": "Tracking ID found, but the mobile number does not match our verification record.",
+    "verifiedResultTitle": "Verified Complaint Status Summary",
+    "lastUpdated": "Last Updated",
+    "assignedDepartment": "Assigned Department",
+    "currentStatus": "Current Status",
+    "nextAction": "Latest Update / Next Action",
+    "viewFullInProfile": "Sign in as Citizen to View Full Details"
+  },
+  "guidelines": {
+    "title": "Guidelines / How to Use",
+    "subtitle": "Simple step-by-step instructions to help every citizen file, track, and resolve civic grievances easily.",
+    "stepsTitle": "10-Step Citizen Guide",
+    "steps": [
+      {
+        "title": "1. How to Create an Account",
+        "desc": "Click 'Register' in the top navigation bar, enter your name, mobile number, and password, choose your language, and complete mobile OTP verification."
+      },
+      {
+        "title": "2. How to Select Your Preferred Language",
+        "desc": "Use the Language selector in the top navigation bar at any time to switch the entire portal between English, हिंदी (Hindi), and मराठी (Marathi)."
+      },
+      {
+        "title": "3. How to Register a Complaint",
+        "desc": "Click 'Register a Complaint' from the homepage or menu, verify your contact details, describe the issue clearly, add location details, review, and submit."
+      },
+      {
+        "title": "4. How to Submit a Voice Complaint",
+        "desc": "Choose 'Voice Complaint', tap 'Start Recording', speak naturally in Marathi, Hindi, or English, stop recording, review or edit the transcript, and apply it to the form."
+      },
+      {
+        "title": "5. What Information Should Be Included",
+        "desc": "Include a clear description of the civic problem, exact street or landmark, city/ward number, how long the issue has persisted, and optional photos."
+      },
+      {
+        "title": "6. How the Complaint Is Categorized",
+        "desc": "You can choose a department yourself, or leave it unselected. In the full system, AI will read your text/transcript and validate the category against the official master list."
+      },
+      {
+        "title": "7. How the Complaint Is Assigned to a Department",
+        "desc": "Once categorized and validated, the grievance is routed to the responsible department officer's desk for inspection and action."
+      },
+      {
+        "title": "8. How to Track a Complaint",
+        "desc": "Visit 'Track Complaint' with your Complaint ID and registered mobile number, or open 'My Profile' when signed in to see full timeline progress."
+      },
+      {
+        "title": "9. How to Check Resolution Details",
+        "desc": "Open any complaint from your profile to view the 6-stage timeline, official resolution notes, action taken, and actual time taken."
+      },
+      {
+        "title": "10. How to Contact the Concerned Department",
+        "desc": "Each department directory page and complaint detail view lists the assigned department's office hours and official contact block."
+      }
+    ],
+    "faqTitle": "Frequently Asked Questions (FAQs)",
+    "faqs": [
+      {
+        "q": "Can I submit complaints in Marathi?",
+        "a": "Yes. You can switch the entire website to मराठी (Marathi) and type or record your complaint in Marathi."
+      },
+      {
+        "q": "Can I submit complaints in Hindi?",
+        "a": "Yes. Both the portal interface and complaint registration support हिंदी (Hindi) text and voice input."
+      },
+      {
+        "q": "Can I submit complaints in English?",
+        "a": "Yes. English is fully supported across every page, form, and tracking view."
+      },
+      {
+        "q": "Do I need to know the government department?",
+        "a": "No. If you are unsure, you can leave the department unselected. Future AI classification will assist with routing to the right department."
+      },
+      {
+        "q": "How do I track my complaint?",
+        "a": "Use the 'Track Complaint' page with your Complaint ID and mobile number, or sign in and view 'My Profile'."
+      },
+      {
+        "q": "How will I receive updates?",
+        "a": "Authenticated users receive updates via the notification bell in the navigation bar. SMS and email alerts are planned in Phase 7."
+      },
+      {
+        "q": "What happens if my complaint requires human intervention?",
+        "a": "Sensitive, complex, or policy-restricted grievances are automatically routed for mandatory human officer review. AI never resolves real-world issues alone."
+      },
+      {
+        "q": "Can I view my previous complaints?",
+        "a": "Yes. Sign in and visit 'My Profile' to search, filter, and inspect all your previously submitted complaints."
+      }
+    ]
+  },
+  "about": {
+    "title": "About JanSetu Civic Portal",
+    "subtitle": "Bridging citizens and government departments with accessible, multilingual digital public infrastructure.",
+    "missionTitle": "Our Mission",
+    "missionText": "To simplify civic grievance reporting through multilingual digital assistance, improve communication between citizens and government departments, and make complaint tracking more transparent.",
+    "visionTitle": "Our Vision",
+    "visionText": "An inclusive civic platform where every citizen—regardless of language or technical familiarity—can voice neighborhood issues effortlessly and follow accountable resolution.",
+    "whyTitle": "Why This Portal?",
+    "whyText": "Citizens often struggle to identify which government department handles a specific issue or face language barriers on complex portals. JanSetu replaces complicated forms with a calm, unified, three-language experience.",
+    "howTitle": "How the Platform Works",
+    "howText": "Citizens submit grievances via text or voice in English, Hindi, or Marathi. Planned AI modules assist with speech-to-text, structured extraction, department classification, and historical reference retrieval—while human officers verify and resolve every real-world action.",
+    "benefitsTitle": "Citizen Benefits",
+    "benefits": [
+      "Full interface in English, हिंदी, and मराठी",
+      "Simple complaint filing even without knowing the department",
+      "Voice-assisted intake designed for elderly and non-technical citizens",
+      "Transparent 6-stage resolution timeline and official verification"
+    ],
+    "techTitle": "Technology & Governance Overview",
+    "techDisclaimer": "Important Governance Principle: AI assists only with complaint understanding, translation, categorization, and historical resolution retrieval. Final civic action and actual complaint resolution always remain with authorized government departments and officers.",
+    "architectureTitle": "Planned End-to-End Architecture",
+    "architectureSteps": [
+      "Citizen Voice or Text Input (Web Portal)",
+      "Speech Recognition (faster-whisper)",
+      "Local AI Understanding (Ollama + Qwen 3.5 4B)",
+      "Structured JSON Extraction & Category Master Validation (Python)",
+      "Historical Complaint Retrieval / RAG (Qwen3/Nomic Embeddings + ChromaDB)",
+      "Policy Decision (Historical Reference vs Mandatory Human Review)",
+      "Department Assignment, Citizen Notification & Verified Tracking"
+    ],
+    "roadmapTitle": "7-Phase Development Roadmap",
+    "phases": [
+      { "phase": "Phase 1 (Current)", "title": "Frontend UI & Multilingual UX", "desc": "Complete responsive UI, 3 languages, mock workflows, role layouts." },
+      { "phase": "Phase 2", "title": "Authentication & Backend", "desc": "Secure login, OTP verification, RBAC enforcement, database." },
+      { "phase": "Phase 3", "title": "Multilingual AI Intake", "desc": "faster-whisper transcription + Ollama Qwen 3.5 4B JSON extraction." },
+      { "phase": "Phase 4", "title": "Department Classification", "desc": "Grievance category master + Python validation & routing." },
+      { "phase": "Phase 5", "title": "Historical Retrieval (RAG)", "desc": "Embeddings + ChromaDB similarity search for past verified resolutions." },
+      { "phase": "Phase 6", "title": "Policy & Officer Workflow", "desc": "Human review safeguards, officer resolution desk, citizen feedback." },
+      { "phase": "Phase 7", "title": "Notifications & Deployment", "desc": "Live SMS/Email alerts, voice responses, security hardening." }
+    ]
+  },
+  "notifications": {
+    "title": "Notifications",
+    "markAllRead": "Mark all as read",
+    "empty": "No notifications right now.",
+    "unreadCount": "unread",
+    "viewComplaint": "View Complaint"
+  },
+  "officer": {
+    "title": "Department Officer Desk (UI Prototype)",
+    "subtitle": "Review complaints assigned to your department, update progress, record verified resolutions, or forward cases.",
+    "authWarning": "Prototype Role View: In production, officer permissions are strictly enforced by the backend.",
+    "assignedQueue": "Department Grievance Queue",
+    "selectPrompt": "Select a complaint from the list to review details and update status.",
+    "updateStatus": "Update Status",
+    "resolutionNoteLabel": "Official Action / Resolution Note",
+    "resolutionNotePlaceholder": "Record inspection findings, action taken, or forwarding reason...",
+    "saveUpdate": "Update Complaint Record",
+    "forwardReview": "Forward to Coordination Cell",
+    "updatedToast": "Complaint status updated in prototype session."
+  },
+  "admin": {
+    "title": "Administrator Console (UI Prototype)",
+    "subtitle": "Manage user accounts, department directory metadata, grievance categories, workflows, and system demonstration metrics.",
+    "authWarning": "Prototype Role View: Administrative controls require backend authorization in Phase 2+.",
+    "tabs": {
+      "overview": "System Overview",
+      "users": "User Accounts",
+      "departments": "Departments",
+      "categories": "Categories & Policy"
+    },
+    "usersTable": {
+      "name": "Name",
+      "role": "Role",
+      "contact": "Contact",
+      "language": "Language",
+      "status": "Account Type"
+    },
+    "policyTitle": "AI vs Human Review Governance Rules",
+    "policyRules": [
+      "AI never marks a real-world civic complaint as resolved independently.",
+      "Sensitive cells (Women Support, Child Protection) always enforce mandatory human review.",
+      "Historical RAG suggestions are displayed strictly as references alongside official verification."
+    ]
+  },
+  "footer": {
+    "description": "Multilingual Civic Grievance Redressal Portal — Phase-1 Frontend UI Prototype designed for transparent citizen-government communication.",
+    "navigationTitle": "Portal Links",
+    "supportTitle": "Citizen Support (Demo)",
+    "supportNote": "Helpline and office addresses will be published once verified department integrations are completed.",
+    "copyright": "JanSetu Civic Portal — Phase-1 UI Prototype. Demonstration data only."
+  }
+}
