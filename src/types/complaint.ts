@@ -59,10 +59,20 @@ export interface ComplaintAttachment {
 export interface CitizenSnapshot {
   fullName: string;
   mobileNumber: string;
+  email?: string;
   age?: number;
   gender?: GenderOption;
   residentialAddress: string;
   preferredLanguage: LanguageCode;
+}
+
+export interface ComplaintSubmissionAck {
+  success: boolean;
+  complaintId: string;
+  status: 'submitted';
+  submittedAt: string;
+  acknowledgement: string;
+  departmentId: string;
 }
 
 export interface ComplaintLocation {

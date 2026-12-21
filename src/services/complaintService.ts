@@ -3,10 +3,55 @@ import { DEPARTMENTS } from '../mock-data/departments';
 import type {
   Complaint,
   ComplaintStatus,
+  ComplaintSubmissionAck,
   NewComplaintSubmission,
 } from '../types/complaint';
 
 const STORAGE_KEY = 'civic_portal_demo_complaints_v1';
+const API_BASE_URL = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? 'http://localhost'
+).replace(/\/$/, '');
+
+export class ComplaintApiError extends Error {
+  status?: number;
+  isNetworkError: boolean;
+  validationMessages: string[];
+
+  constructor(
+    message: string,
+    options?: {
+      status?: number;
+      isNetworkError?: boolean;
+      validationMessages?: string[];
+    }
+  ) {
+    super(message);
+    this.name = 'ComplaintApiError';
+    this.status = options?.status;
+    this.isNetworkError = options?.isNetworkError ?? false;
+    this.validationMessages = options?.validationMessages ?? [];
+  }
+}
+
+interface FastApiValidationDetail {
+  loc?: Array<string | number>;
+  msg?: string;
+}
+
+function parseFastApiErrors(detail: unknown): string[] {
+  if (typeof detail === 'string') return [detail];
+  if (!Array.isArray(detail)) return [];
+  return detail
+    .map((item) => {
+      const entry = item as FastApiValidationDetail;
+      const fieldPath = Array.isArray(entry.loc)
+        ? entry.loc.filter((part) => part !== 'body').join('.')
+        : '';
+      if (fieldPath && entry.msg) return `${fieldPath}: ${entry.msg}`;
+      return entry.msg ?? '';
+    })
+    .filter(Boolean);
+}
 
 export const complaintService = {
   loadInitial(): Complaint[] {
@@ -32,19 +77,77 @@ export const complaintService = {
     }
   },
 
-  createDemoComplaint(
+  async submitComplaintToApi(
+    payload: NewComplaintSubmission
+  ): Promise<ComplaintSubmissionAck> {
+    // Strip browser-only previewUrl before sending attachment metadata to FastAPI
+    const sanitizedPayload = {
+      ...payload,
+      attachments: payload.attachments.map(({ id, name, sizeLabel }) => ({
+        id,
+        name,
+        sizeLabel,
+      })),
+    };
+
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE_URL}/api/complaints/submit`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(sanitizedPayload),
+      });
+    } catch {
+      throw new ComplaintApiError('Network error while contacting backend API.', {
+        isNetworkError: true,
+      });
+    }
+
+    if (!response.ok) {
+      let messages: string[] = [];
+      try {
+        const body = (await response.json()) as { detail?: unknown };
+        messages = parseFastApiErrors(body?.detail);
+      } catch {
+        // Non-JSON error body (e.g., 502 Bad Gateway from Nginx when FastAPI is down)
+      }
+
+      if (response.status === 502 || response.status === 503 || response.status === 504) {
+        throw new ComplaintApiError(
+          `Backend service unavailable (HTTP ${response.status}).`,
+          { status: response.status, isNetworkError: true }
+        );
+      }
+
+      throw new ComplaintApiError(
+        messages.join(' | ') || `Request failed with HTTP ${response.status}.`,
+        {
+          status: response.status,
+          isNetworkError: false,
+          validationMessages: messages,
+        }
+      );
+    }
+
+    return (await response.json()) as ComplaintSubmissionAck;
+  },
+
+  buildComplaintFromApiAck(
     payload: NewComplaintSubmission,
+    ack: ComplaintSubmissionAck,
     citizenId?: string
   ): Complaint {
-    const now = new Date().toISOString();
-    const randomNum = Math.floor(2000 + Math.random() * 7999);
-    const id = `DEMO-CR-2026-${randomNum}`;
-
     const selectedDept = payload.preferredDepartmentId
       ? DEPARTMENTS.find((d) => d.id === payload.preferredDepartmentId)
       : undefined;
 
-    const assignedDept = selectedDept ?? DEPARTMENTS[18]; // District Grievance Coordination Cell for unassigned triage
+    const assignedDept =
+      DEPARTMENTS.find((d) => d.id === ack.departmentId) ??
+      selectedDept ??
+      DEPARTMENTS[18];
 
     const defaultTitle =
       payload.title?.trim() ||
@@ -52,7 +155,7 @@ export const complaintService = {
         (payload.description.length > 64 ? '…' : '');
 
     return {
-      id,
+      id: ack.complaintId,
       citizenId,
       citizenSnapshot: payload.citizenSnapshot,
       title: defaultTitle,
@@ -61,9 +164,9 @@ export const complaintService = {
       category: selectedDept
         ? selectedDept.name
         : {
-            en: 'Pending AI Categorization (Demo)',
-            hi: 'एआई वर्गीकरण लंबित (डेमो)',
-            mr: 'एआय वर्गीकरण प्रलंबित (डेमो)',
+            en: 'Pending AI Categorization (Phase 3/4)',
+            hi: 'एआई वर्गीकरण लंबित (फेज 3/4)',
+            mr: 'एआय वर्गीकरण प्रलंबित (फेज ३/४)',
           },
       subcategory: selectedDept?.subcategories[0]?.name ?? {
         en: 'Multi-Department Triage & Escalation',
@@ -78,20 +181,20 @@ export const complaintService = {
       attachments: payload.attachments,
       inputMethod: payload.inputMethod,
       voiceTranscript: payload.voiceTranscript,
-      status: 'submitted',
+      status: ack.status,
       urgency: 'medium',
-      registeredAt: now,
-      lastUpdatedAt: now,
+      registeredAt: ack.submittedAt,
+      lastUpdatedAt: ack.submittedAt,
       timeline: [
         {
           step: 'submitted',
-          timestamp: now,
+          timestamp: ack.submittedAt,
           completed: true,
           actorRole: 'citizen',
           note: {
-            en: 'Submitted via Phase-1 UI prototype (mock storage only).',
-            hi: 'फेज-1 यूआई प्रोटोटाइप के माध्यम से दर्ज (केवल मॉक डेटा)।',
-            mr: 'फेज-१ यूआय प्रोटोटाइपद्वारे नोंदवली (केवळ मॉक डेटा).',
+            en: ack.acknowledgement,
+            hi: ack.acknowledgement,
+            mr: ack.acknowledgement,
           },
         },
         { step: 'reviewed', completed: false },
@@ -101,11 +204,11 @@ export const complaintService = {
         { step: 'resolved', completed: false },
       ],
       nextActionNote: {
-        en: 'Queued for future AI extraction, category master validation, and department routing.',
-        hi: 'भविष्य के एआई निष्कर्षण, श्रेणी सत्यापन और विभागीय आवंटन हेतु कतारबद्ध।',
-        mr: 'भविष्यातील एआय विश्लेषण, विभाग पडताळणी व पुढील कार्यवाहीसाठी रांगेत.',
+        en: ack.acknowledgement,
+        hi: ack.acknowledgement,
+        mr: ack.acknowledgement,
       },
-      isDemoSample: true,
+      isDemoSample: false,
     };
   },
 

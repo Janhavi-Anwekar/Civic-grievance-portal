@@ -8,6 +8,7 @@ import type { LanguageCode } from '../types/common';
 import type {
   Complaint,
   ComplaintStatus,
+  ComplaintSubmissionAck,
   NewComplaintSubmission,
 } from '../types/complaint';
 import type { AppNotification } from '../types/notification';
@@ -23,7 +24,9 @@ interface AppContextValue {
   updateProfile: (updates: Partial<UserProfile>) => void;
   logout: () => void;
   complaints: Complaint[];
-  submitComplaint: (payload: NewComplaintSubmission) => Complaint;
+  submitComplaint: (
+    payload: NewComplaintSubmission
+  ) => Promise<{ complaint: Complaint; acknowledgement: ComplaintSubmissionAck }>;
   updateComplaintStatus: (
     complaintId: string,
     status: ComplaintStatus,
@@ -102,8 +105,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     authService.saveSessionUser(null);
   };
 
-  const submitComplaint = (payload: NewComplaintSubmission): Complaint => {
-    const created = complaintService.createDemoComplaint(payload, user?.id);
+  const submitComplaint = async (
+    payload: NewComplaintSubmission
+  ): Promise<{ complaint: Complaint; acknowledgement: ComplaintSubmissionAck }> => {
+    const ack = await complaintService.submitComplaintToApi(payload);
+    const created = complaintService.buildComplaintFromApiAck(
+      payload,
+      ack,
+      user?.id
+    );
     const nextList = [created, ...complaints];
     setComplaints(nextList);
     complaintService.saveAll(nextList);
@@ -118,9 +128,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         mr: 'तक्रार यशस्वीरित्या नोंदवली गेली',
       },
       message: {
-        en: `Prototype complaint ${created.id} was registered in this browser session.`,
-        hi: `प्रोटोटाइप शिकायत ${created.id} इस ब्राउज़र सत्र में दर्ज की गई।`,
-        mr: `प्रोटोटाइप तक्रार ${created.id} या ब्राउझर सत्रात नोंदवली गेली.`,
+        en: `Complaint ${created.id} was validated and acknowledged by the backend API.`,
+        hi: `शिकायत ${created.id} को बैकएंड एपीआई द्वारा सत्यापित और स्वीकार किया गया।`,
+        mr: `तक्रार ${created.id} बॅकएंड एपीआयद्वारे तपासली गेली आणि स्वीकारली गेली.`,
       },
       timestamp: created.registeredAt,
       read: false,
@@ -128,7 +138,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setNotifications((prev) => [newNotification, ...prev]);
 
-    return created;
+    return { complaint: created, acknowledgement: ack };
   };
 
   const updateComplaintStatus = (

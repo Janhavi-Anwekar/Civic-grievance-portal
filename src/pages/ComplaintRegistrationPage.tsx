@@ -5,6 +5,7 @@ import {
   Edit3,
   FileText,
   ImagePlus,
+  Loader2,
   Mic,
   PenLine,
   Send,
@@ -13,10 +14,12 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ErrorState } from '../components/CommonStates';
 import { StatusBadge } from '../components/StatusBadge';
 import { VoiceInput } from '../components/VoiceInput';
 import { useApp } from '../context/AppContext';
 import { DEPARTMENTS } from '../mock-data/departments';
+import { ComplaintApiError } from '../services/complaintService';
 import type { LanguageCode } from '../types/common';
 import type { Complaint, ComplaintAttachment } from '../types/complaint';
 import type { GenderOption } from '../types/user';
@@ -39,10 +42,14 @@ export const ComplaintRegistrationPage: React.FC = () => {
 
   const [step, setStep] = useState<'form' | 'review' | 'success'>('form');
   const [submittedRecord, setSubmittedRecord] = useState<Complaint | null>(null);
+  const [ackMessage, setAckMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   // Citizen Fields
   const [fullName, setFullName] = useState(user?.fullName ?? '');
   const [mobileNumber, setMobileNumber] = useState(user?.mobileNumber ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
   const [age, setAge] = useState(user?.age ? String(user.age) : '');
   const [gender, setGender] = useState<GenderOption>(user?.gender ?? 'prefer_not_to_say');
   const [residentialAddress, setResidentialAddress] = useState(
@@ -83,6 +90,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
     if (user) {
       setFullName((prev) => prev || user.fullName);
       setMobileNumber((prev) => prev || user.mobileNumber);
+      setEmail((prev) => prev || user.email || '');
       setAge((prev) => prev || (user.age ? String(user.age) : ''));
       setGender((prev) => (prev === 'prefer_not_to_say' && user.gender ? user.gender : prev));
       setResidentialAddress((prev) => prev || user.residentialAddress || '');
@@ -155,41 +163,64 @@ export const ComplaintRegistrationPage: React.FC = () => {
   const handleProceedToReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (validateForm()) {
+      setSubmitError('');
       setStep('review');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
-  const handleConfirmSubmit = () => {
-    const created = submitComplaint({
-      citizenSnapshot: {
-        fullName: fullName.trim(),
-        mobileNumber: mobileNumber.replace(/\D/g, '').slice(-10),
-        age: age ? Number(age) : undefined,
-        gender,
-        residentialAddress: residentialAddress.trim(),
-        preferredLanguage,
-      },
-      title: title.trim() || undefined,
-      description: description.trim(),
-      inputLanguage,
-      location: {
-        address: complaintLocation.trim(),
-        city: city.trim(),
-        area: area.trim(),
-        wardNumber: wardNumber.trim() || undefined,
-      },
-      durationOfProblem: durationOfProblem.trim(),
-      affectedCount: affectedCount ? Number(affectedCount) : undefined,
-      preferredDepartmentId: preferredDepartmentId || undefined,
-      attachments,
-      inputMethod,
-      voiceTranscript: voiceTranscript || undefined,
-    });
+  const handleConfirmSubmit = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setSubmitError('');
 
-    setSubmittedRecord(created);
-    setStep('success');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    try {
+      const { complaint, acknowledgement } = await submitComplaint({
+        citizenSnapshot: {
+          fullName: fullName.trim(),
+          mobileNumber: mobileNumber.replace(/\D/g, '').slice(-10),
+          email: email.trim() || undefined,
+          age: age ? Number(age) : undefined,
+          gender,
+          residentialAddress: residentialAddress.trim(),
+          preferredLanguage,
+        },
+        title: title.trim() || undefined,
+        description: description.trim(),
+        inputLanguage,
+        location: {
+          address: complaintLocation.trim(),
+          city: city.trim(),
+          area: area.trim(),
+          wardNumber: wardNumber.trim() || undefined,
+        },
+        durationOfProblem: durationOfProblem.trim(),
+        affectedCount: affectedCount ? Number(affectedCount) : undefined,
+        preferredDepartmentId: preferredDepartmentId || undefined,
+        attachments,
+        inputMethod,
+        voiceTranscript: voiceTranscript || undefined,
+      });
+
+      setSubmittedRecord(complaint);
+      setAckMessage(acknowledgement.acknowledgement);
+      setStep('success');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      if (err instanceof ComplaintApiError) {
+        if (err.isNetworkError) {
+          setSubmitError(t('complaintForm.networkUnavailable'));
+        } else if (err.validationMessages.length > 0) {
+          setSubmitError(err.validationMessages.join(' | '));
+        } else {
+          setSubmitError(err.message);
+        }
+      } else {
+        setSubmitError(t('complaintForm.networkUnavailable'));
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const resetFormForNew = () => {
@@ -204,6 +235,8 @@ export const ComplaintRegistrationPage: React.FC = () => {
     setAffectedCount('');
     setAttachments([]);
     setErrors({});
+    setSubmitError('');
+    setAckMessage('');
     setSubmittedRecord(null);
     setStep('form');
   };
@@ -259,6 +292,14 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 {assignedDept ? assignedDept.name[language] : t('complaintForm.letAiDecide')}
               </p>
             </div>
+            {ackMessage && (
+              <div className="border-t border-slate-200 pt-3 sm:col-span-3">
+                <p className="text-xs font-medium text-slate-500">
+                  {t('complaintForm.success.acknowledgementLabel')}
+                </p>
+                <p className="mt-1 text-sm text-slate-700">{ackMessage}</p>
+              </div>
+            )}
           </div>
 
           <div className="mt-7 flex flex-wrap justify-center gap-3">
@@ -454,6 +495,20 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   <option value="hi">हिंदी (Hindi)</option>
                   <option value="mr">मराठी (Marathi)</option>
                 </select>
+              </div>
+
+              <div>
+                <label htmlFor="cf-email" className="block text-xs font-semibold text-slate-700">
+                  {t('complaintForm.email')}{' '}
+                  <span className="font-normal text-slate-400">({t('common.optional')})</span>
+                </label>
+                <input
+                  id="cf-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none"
+                />
               </div>
             </div>
           </section>
@@ -787,6 +842,12 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     {t(`languages.${preferredLanguage}`)}
                   </dd>
                 </div>
+                {email.trim() && (
+                  <div>
+                    <dt className="text-xs text-slate-500">{t('complaintForm.email')}</dt>
+                    <dd className="font-medium text-slate-800">{email.trim()}</dd>
+                  </div>
+                )}
               </dl>
             </div>
 
@@ -852,11 +913,24 @@ export const ComplaintRegistrationPage: React.FC = () => {
             </div>
           </div>
 
+          {submitError && (
+            <div className="mt-5">
+              <ErrorState
+                title={t('complaintForm.submitErrorTitle')}
+                message={submitError}
+              />
+            </div>
+          )}
+
           <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => setStep('form')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              disabled={isSubmitting}
+              onClick={() => {
+                setSubmitError('');
+                setStep('form');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <Edit3 className="h-4 w-4" aria-hidden="true" />
@@ -865,11 +939,18 @@ export const ComplaintRegistrationPage: React.FC = () => {
 
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={handleConfirmSubmit}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#0D7A6F] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095d54]"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0D7A6F] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095d54] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              {t('complaintForm.confirmSubmitButton')}
+              {isSubmitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Send className="h-4 w-4" aria-hidden="true" />
+              )}
+              {isSubmitting
+                ? t('complaintForm.submittingButton')
+                : t('complaintForm.confirmSubmitButton')}
             </button>
           </div>
         </div>

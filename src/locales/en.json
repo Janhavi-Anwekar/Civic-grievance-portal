@@ -165,6 +165,7 @@
     "citizenSection": "Citizen Information",
     "fullName": "Full Name",
     "mobileNumber": "Mobile Number",
+    "email": "Email",
     "age": "Age",
     "gender": "Gender",
     "genders": {
@@ -201,6 +202,9 @@
     "reviewButton": "Review Complaint",
     "editButton": "Edit Information",
     "confirmSubmitButton": "Confirm and Submit",
+    "submittingButton": "Submitting...",
+    "submitErrorTitle": "Submission Failed",
+    "networkUnavailable": "Unable to reach the complaint submission service. Please ensure Nginx and FastAPI are running and try again.",
     "reviewTitle": "Review Your Complaint Before Submission",
     "reviewSubtitle": "Please verify your personal, location, and grievance details below.",
     "validation": {
@@ -214,12 +218,13 @@
       "durationRequired": "Please mention how long this problem has existed."
     },
     "success": {
-      "badge": "Prototype Submission Recorded",
-      "title": "Complaint Registered Successfully (Demo)",
-      "subtitle": "Your grievance has been logged in this browser demonstration session. No live government backend was contacted.",
-      "complaintIdLabel": "Demonstration Complaint ID",
+      "badge": "API Submission Confirmed",
+      "title": "Complaint Registered Successfully",
+      "subtitle": "Your complaint was validated by the FastAPI backend through Nginx and acknowledged below.",
+      "complaintIdLabel": "Complaint ID",
       "statusLabel": "Current Status",
       "assignedNote": "Assigned Route",
+      "acknowledgementLabel": "Backend Acknowledgement",
       "trackNow": "Track This Complaint",
       "viewProfile": "Go to My Profile",
       "registerAnother": "Register Another Complaint"
