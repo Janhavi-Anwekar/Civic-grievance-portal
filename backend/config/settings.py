@@ -1,18 +1,50 @@
 from functools import lru_cache
-from typing import List
+from typing import List, Literal, Optional
+from urllib.parse import quote_plus
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     app_name: str = "JanSetu Civic Grievance Portal API"
-    app_version: str = "0.1.0-phase1"
+    app_version: str = "0.3.0-phase2b"
     api_prefix: str = "/api"
+    environment: Literal["development", "staging", "production"] = "development"
+
     cors_origins: List[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost",
         "http://127.0.0.1",
     ]
+
+    # PostgreSQL configuration (loaded from environment / backend/.env; never hardcoded)
+    database_url: Optional[str] = None
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+    postgres_db: str = "jansetu_db"
+    postgres_user: str = "postgres"
+    postgres_password: Optional[str] = None
+
+    # Authentication, Session & OTP Security
+    auth_secret: Optional[str] = None
+    session_cookie_name: str = "jansetu_session"
+    session_ttl_minutes: int = 480
+    cookie_secure: bool = False
+    cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+
+    otp_expiry_seconds: int = 300
+    otp_max_attempts: int = 5
+    otp_resend_cooldown_seconds: int = 60
+    otp_max_resends_per_hour: int = 5
+    login_max_failures: int = 5
+    login_lockout_seconds: int = 300
+
+    # SMS / Dev OTP configuration
+    sms_provider: Literal["none", "http_webhook"] = "none"
+    sms_webhook_url: Optional[str] = None
+    sms_api_key: Optional[str] = None
+    enable_dev_otp: bool = False
+    dev_otp_log_path: str = ".dev_otp.log"
 
     # Validation limits
     min_description_length: int = 15
@@ -21,11 +53,46 @@ class Settings(BaseSettings):
     max_full_name_length: int = 120
     max_address_length: int = 300
 
+    # Pending guest complaint submissions
+    pending_submission_expiry_seconds: int = 900
+
+    # Remote AI services (external machines only; never run local models here)
+    whisper_api_url: Optional[str] = None
+    whisper_api_key: Optional[str] = None
+    qwen_api_url: Optional[str] = None
+    qwen_api_key: Optional[str] = None
+    qwen_model: str = "qwen3.5:4b"
+    ai_request_timeout_seconds: int = 45
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_prefix="CIVIC_API_",
         extra="ignore",
     )
+
+    def get_database_url(self) -> str:
+        if self.database_url and self.database_url.strip():
+            return self.database_url.strip()
+
+        if not self.postgres_password:
+            raise RuntimeError(
+                "Database credentials are not configured. Set CIVIC_API_DATABASE_URL "
+                "or CIVIC_API_POSTGRES_PASSWORD in backend/.env."
+            )
+
+        encoded_user = quote_plus(self.postgres_user)
+        encoded_password = quote_plus(self.postgres_password)
+        return (
+            f"postgresql+psycopg://{encoded_user}:{encoded_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    def get_auth_secret(self) -> str:
+        if not self.auth_secret or len(self.auth_secret.strip()) < 32:
+            raise RuntimeError(
+                "CIVIC_API_AUTH_SECRET must be configured (at least 32 chars) in backend/.env."
+            )
+        return self.auth_secret.strip()
 
 
 @lru_cache

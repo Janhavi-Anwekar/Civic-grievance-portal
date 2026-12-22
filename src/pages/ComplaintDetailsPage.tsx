@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bot,
@@ -12,17 +12,74 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { EmptyState } from '../components/CommonStates';
+import { EmptyState, ErrorState, LoadingState } from '../components/CommonStates';
 import { StatusBadge, UrgencyBadge } from '../components/StatusBadge';
 import { useApp } from '../context/AppContext';
 import { DEPARTMENTS } from '../mock-data/departments';
+import { ApiError } from '../services/apiClient';
+import { complaintService } from '../services/complaintService';
+import type { Complaint } from '../types/complaint';
 
 export const ComplaintDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
-  const { language, complaints } = useApp();
+  const { user, language, complaints } = useApp();
 
-  const complaint = complaints.find((c) => c.id === id);
+  const localMatch = complaints.find((c) => c.id === id) ?? null;
+  const [fetchedComplaint, setFetchedComplaint] = useState<Complaint | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [fetchError, setFetchError] = useState<string>('');
+
+  useEffect(() => {
+    if (!id || !user) return;
+    let active = true;
+    setLoading(true);
+    setFetchError('');
+    complaintService
+      .fetchComplaintDetails(id, user)
+      .then((item) => {
+        if (active) setFetchedComplaint(item);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError) {
+          setFetchError(err.validationMessages.join(' | ') || err.message);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, user]);
+
+  const complaint = fetchedComplaint ?? localMatch;
+
+  if (loading && !complaint) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+        <LoadingState />
+      </div>
+    );
+  }
+
+  if (fetchError && !complaint) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+        <ErrorState message={fetchError} />
+        <div className="mt-4">
+          <Link
+            to="/profile"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F2942] hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            {t('complaintDetail.backToProfile')}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!complaint) {
     return (

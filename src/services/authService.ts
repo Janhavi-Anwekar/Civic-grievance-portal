@@ -1,67 +1,154 @@
-import { DEMO_USERS } from '../mock-data/users';
+import type { LanguageCode } from '../types/common';
 import type { RegisterFormPayload, UserProfile, UserRole } from '../types/user';
+import { ApiError, apiFetch, setCsrfToken } from './apiClient';
 
-const USER_STORAGE_KEY = 'civic_portal_demo_user_v1';
+export interface OtpDispatchResponse {
+  success: boolean;
+  message: string;
+  expiresInSeconds: number;
+  resendCooldownSeconds: number;
+  deliveryMode: 'sms' | 'dev_local_file';
+}
+
+interface BackendUserProfile {
+  userId: string;
+  fullName: string;
+  mobileNumber: string;
+  email?: string | null;
+  address: string;
+  preferredLanguage: LanguageCode;
+  role: UserRole;
+  departmentId?: string | null;
+  isMobileVerified: boolean;
+  createdAt: string;
+}
+
+interface BackendAuthSessionResponse {
+  success: boolean;
+  user: BackendUserProfile;
+  csrfToken: string;
+}
+
+export function mapBackendUser(raw: BackendUserProfile): UserProfile {
+  return {
+    id: raw.userId,
+    fullName: raw.fullName,
+    mobileNumber: raw.mobileNumber,
+    email: raw.email ?? undefined,
+    residentialAddress: raw.address,
+    preferredLanguage: raw.preferredLanguage,
+    role: raw.role,
+    departmentId: raw.departmentId ?? undefined,
+    isMobileVerified: raw.isMobileVerified,
+    createdAt: raw.createdAt,
+    isDemoAccount: false,
+  };
+}
 
 export const authService = {
-  loadSessionUser(): UserProfile | null {
+  clearLegacyDemoStorage(): void {
     try {
-      const raw = localStorage.getItem(USER_STORAGE_KEY);
-      if (!raw) return null;
-      return JSON.parse(raw) as UserProfile;
-    } catch {
-      return null;
-    }
-  },
-
-  saveSessionUser(user: UserProfile | null): void {
-    try {
-      if (!user) {
-        localStorage.removeItem(USER_STORAGE_KEY);
-      } else {
-        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-      }
+      localStorage.removeItem('civic_portal_demo_user_v1');
     } catch {
       // Ignore storage errors
     }
   },
 
-  loginDemoByRole(role: UserRole): UserProfile {
-    return DEMO_USERS.find((u) => u.role === role) ?? DEMO_USERS[0];
+  async fetchCurrentSession(): Promise<UserProfile | null> {
+    this.clearLegacyDemoStorage();
+    try {
+      const res = await apiFetch<BackendAuthSessionResponse>('/api/auth/me');
+      setCsrfToken(res.csrfToken);
+      return mapBackendUser(res.user);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setCsrfToken(null);
+        return null;
+      }
+      throw err;
+    }
   },
 
-  loginDemoCredentials(identifier: string, _password: string): UserProfile | null {
-    const clean = identifier.trim().toLowerCase();
-    if (!clean) return null;
+  async registerStart(payload: RegisterFormPayload): Promise<OtpDispatchResponse> {
+    return apiFetch<OtpDispatchResponse>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        fullName: payload.fullName.trim(),
+        mobileNumber: payload.mobileNumber.trim(),
+        email: payload.email?.trim() || undefined,
+        password: payload.password || undefined,
+        address: payload.address?.trim() || '',
+        preferredLanguage: payload.preferredLanguage,
+        consentAccepted: payload.consentAccepted,
+      }),
+    });
+  },
 
-    const matched = DEMO_USERS.find(
-      (u) =>
-        u.mobileNumber.toLowerCase() === clean ||
-        (u.email && u.email.toLowerCase() === clean)
+  async verifyRegistrationOtp(
+    mobileNumber: string,
+    otp: string
+  ): Promise<UserProfile> {
+    const res = await apiFetch<BackendAuthSessionResponse>(
+      '/api/auth/register/verify-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify({ mobileNumber, otp }),
+      }
     );
-    if (matched) return matched;
-
-    // For prototype UX, allow any valid 10-digit mobile or email to sign in as a Demo Citizen
-    return {
-      ...DEMO_USERS[0],
-      id: `demo-citizen-${Date.now()}`,
-      fullName: clean.includes('@') ? clean.split('@')[0] : `Citizen (${clean})`,
-      mobileNumber: /^\d{10}$/.test(clean) ? clean : '9800000001',
-      email: clean.includes('@') ? clean : undefined,
-      isDemoAccount: true,
-    };
+    setCsrfToken(res.csrfToken);
+    return mapBackendUser(res.user);
   },
 
-  createDemoRegisteredUser(payload: RegisterFormPayload): UserProfile {
-    return {
-      id: `demo-user-${Date.now()}`,
-      fullName: payload.fullName.trim(),
-      mobileNumber: payload.mobileNumber.trim(),
-      email: payload.email?.trim() || undefined,
-      preferredLanguage: payload.preferredLanguage,
-      role: 'citizen',
-      createdAt: new Date().toISOString(),
-      isDemoAccount: true,
-    };
+  async resendOtp(
+    mobileNumber: string,
+    purpose: 'register' | 'login'
+  ): Promise<OtpDispatchResponse> {
+    return apiFetch<OtpDispatchResponse>('/api/auth/otp/resend', {
+      method: 'POST',
+      body: JSON.stringify({ mobileNumber, purpose }),
+    });
+  },
+
+  async requestLoginOtp(mobileNumber: string): Promise<OtpDispatchResponse> {
+    return apiFetch<OtpDispatchResponse>('/api/auth/login/request-otp', {
+      method: 'POST',
+      body: JSON.stringify({ mobileNumber }),
+    });
+  },
+
+  async verifyLoginOtp(mobileNumber: string, otp: string): Promise<UserProfile> {
+    const res = await apiFetch<BackendAuthSessionResponse>(
+      '/api/auth/login/verify-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify({ mobileNumber, otp }),
+      }
+    );
+    setCsrfToken(res.csrfToken);
+    return mapBackendUser(res.user);
+  },
+
+  async updateMyProfile(updates: {
+    fullName?: string;
+    email?: string | null;
+    address?: string;
+    preferredLanguage?: LanguageCode;
+  }): Promise<UserProfile> {
+    const res = await apiFetch<BackendUserProfile>('/api/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+    return mapBackendUser(res);
+  },
+
+  async logoutSession(): Promise<void> {
+    try {
+      await apiFetch<{ success: boolean }>('/api/auth/logout', {
+        method: 'POST',
+      });
+    } finally {
+      setCsrfToken(null);
+      this.clearLegacyDemoStorage();
+    }
   },
 };

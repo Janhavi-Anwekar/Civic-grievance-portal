@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setPortalLanguage } from '../i18n';
 import { authService } from '../services/authService';
@@ -12,18 +12,23 @@ import type {
   NewComplaintSubmission,
 } from '../types/complaint';
 import type { AppNotification } from '../types/notification';
-import type { RegisterFormPayload, UserProfile, UserRole } from '../types/user';
+import type { UserProfile } from '../types/user';
 
 interface AppContextValue {
   language: LanguageCode;
   changeLanguage: (lang: LanguageCode) => void;
   user: UserProfile | null;
-  loginDemoRole: (role: UserRole) => UserProfile;
-  loginCredentials: (identifier: string, password: string) => UserProfile | null;
-  registerCitizen: (payload: RegisterFormPayload) => UserProfile;
-  updateProfile: (updates: Partial<UserProfile>) => void;
-  logout: () => void;
+  authLoading: boolean;
+  setAuthenticatedSession: (profile: UserProfile) => Promise<void>;
+  updateProfile: (updates: {
+    fullName?: string;
+    email?: string | null;
+    residentialAddress?: string;
+    preferredLanguage?: LanguageCode;
+  }) => Promise<void>;
+  logout: () => Promise<void>;
   complaints: Complaint[];
+  refreshComplaints: () => Promise<void>;
   submitComplaint: (
     payload: NewComplaintSubmission
   ) => Promise<{ complaint: Complaint; acknowledgement: ComplaintSubmissionAck }>;
@@ -32,7 +37,7 @@ interface AppContextValue {
     status: ComplaintStatus,
     note?: string,
     forwardToCoordination?: boolean
-  ) => void;
+  ) => Promise<void>;
   notifications: AppNotification[];
   markNotificationRead: (id: string) => void;
   markAllNotificationsRead: () => void;
@@ -42,7 +47,8 @@ const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { i18n } = useTranslation();
-  const [user, setUser] = useState<UserProfile | null>(() => authService.loadSessionUser());
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [complaints, setComplaints] = useState<Complaint[]>(() =>
     complaintService.loadInitial()
   );
@@ -56,67 +62,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     document.documentElement.lang = language;
   }, [language]);
 
+  const loadComplaintsForUser = useCallback(async (profile: UserProfile | null) => {
+    if (!profile) {
+      setComplaints(complaintService.loadInitial());
+      return;
+    }
+    try {
+      const rows = await complaintService.fetchRoleComplaints(profile);
+      setComplaints(rows);
+    } catch {
+      // Keep current list if transient network error occurs
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const sessionUser = await authService.fetchCurrentSession();
+        if (!active) return;
+        setUser(sessionUser);
+        if (sessionUser) {
+          setPortalLanguage(sessionUser.preferredLanguage);
+          await loadComplaintsForUser(sessionUser);
+        }
+      } catch {
+        if (active) setUser(null);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [loadComplaintsForUser]);
+
   const changeLanguage = (lang: LanguageCode) => {
     setPortalLanguage(lang);
     if (user) {
-      const updated = { ...user, preferredLanguage: lang };
-      setUser(updated);
-      authService.saveSessionUser(updated);
+      setUser({ ...user, preferredLanguage: lang });
+      void authService.updateMyProfile({ preferredLanguage: lang }).catch(() => {});
     }
   };
 
-  const loginDemoRole = (role: UserRole): UserProfile => {
-    const demo = authService.loginDemoByRole(role);
-    const syncedUser = { ...demo, preferredLanguage: language };
-    setUser(syncedUser);
-    authService.saveSessionUser(syncedUser);
-    return syncedUser;
+  const setAuthenticatedSession = async (profile: UserProfile) => {
+    setUser(profile);
+    setPortalLanguage(profile.preferredLanguage);
+    await loadComplaintsForUser(profile);
   };
 
-  const loginCredentials = (identifier: string, password: string): UserProfile | null => {
-    const logged = authService.loginDemoCredentials(identifier, password);
-    if (!logged) return null;
-    const syncedUser = { ...logged, preferredLanguage: language };
-    setUser(syncedUser);
-    authService.saveSessionUser(syncedUser);
-    return syncedUser;
+  const refreshComplaints = async () => {
+    await loadComplaintsForUser(user);
   };
 
-  const registerCitizen = (payload: RegisterFormPayload): UserProfile => {
-    const created = authService.createDemoRegisteredUser(payload);
-    setUser(created);
-    authService.saveSessionUser(created);
-    setPortalLanguage(payload.preferredLanguage);
-    return created;
-  };
-
-  const updateProfile = (updates: Partial<UserProfile>) => {
+  const updateProfile = async (updates: {
+    fullName?: string;
+    email?: string | null;
+    residentialAddress?: string;
+    preferredLanguage?: LanguageCode;
+  }) => {
     if (!user) return;
-    const updated = { ...user, ...updates };
+    const updated = await authService.updateMyProfile({
+      fullName: updates.fullName,
+      email: updates.email,
+      address: updates.residentialAddress,
+      preferredLanguage: updates.preferredLanguage,
+    });
     setUser(updated);
-    authService.saveSessionUser(updated);
-    if (updates.preferredLanguage && updates.preferredLanguage !== language) {
-      setPortalLanguage(updates.preferredLanguage);
+    if (updated.preferredLanguage !== language) {
+      setPortalLanguage(updated.preferredLanguage);
     }
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await authService.logoutSession();
     setUser(null);
-    authService.saveSessionUser(null);
+    setComplaints(complaintService.loadInitial());
   };
 
   const submitComplaint = async (
     payload: NewComplaintSubmission
   ): Promise<{ complaint: Complaint; acknowledgement: ComplaintSubmissionAck }> => {
+    if (!user) {
+      throw new Error('Logged-out users must complete mobile OTP verification before submitting.');
+    }
     const ack = await complaintService.submitComplaintToApi(payload);
-    const created = complaintService.buildComplaintFromApiAck(
-      payload,
-      ack,
-      user?.id
-    );
-    const nextList = [created, ...complaints];
-    setComplaints(nextList);
-    complaintService.saveAll(nextList);
+    const created = complaintService.buildComplaintFromApiAck(payload, ack, user);
+    setComplaints((prev) => [created, ...prev]);
 
     const newNotification: AppNotification = {
       id: `notif-${Date.now()}`,
@@ -128,9 +160,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         mr: 'तक्रार यशस्वीरित्या नोंदवली गेली',
       },
       message: {
-        en: `Complaint ${created.id} was validated and acknowledged by the backend API.`,
-        hi: `शिकायत ${created.id} को बैकएंड एपीआई द्वारा सत्यापित और स्वीकार किया गया।`,
-        mr: `तक्रार ${created.id} बॅकएंड एपीआयद्वारे तपासली गेली आणि स्वीकारली गेली.`,
+        en: `Complaint ${created.id} was validated and stored in PostgreSQL.`,
+        hi: `शिकायत ${created.id} को सत्यापित कर डेटाबेस में सहेजा गया।`,
+        mr: `तक्रार ${created.id} तपासली गेली आणि डेटाबेसमध्ये जतन केली गेली.`,
       },
       timestamp: created.registeredAt,
       read: false,
@@ -141,51 +173,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { complaint: created, acknowledgement: ack };
   };
 
-  const updateComplaintStatus = (
+  const updateComplaintStatus = async (
     complaintId: string,
     status: ComplaintStatus,
     note?: string,
     forwardToCoordination?: boolean
   ) => {
-    const nextList = complaints.map((item) => {
-      if (item.id !== complaintId) return item;
-      const updated = complaintService.getNextTimelineOnStatus(item, status, note);
-      if (forwardToCoordination) {
-        return {
-          ...updated,
-          departmentId: 'grievance-coordination',
-        };
-      }
-      return updated;
-    });
-    setComplaints(nextList);
-    complaintService.saveAll(nextList);
-
-    const notif: AppNotification = {
-      id: `notif-${Date.now()}`,
+    const updated = await complaintService.updateOfficerComplaint(
       complaintId,
-      type: status === 'resolved' ? 'resolved' : forwardToCoordination ? 'forwarded' : 'in_progress',
-      title: {
-        en: forwardToCoordination
-          ? 'Complaint Forwarded for Review'
-          : 'Complaint Status Updated',
-        hi: forwardToCoordination
-          ? 'शिकायत समीक्षा हेतु अग्रेषित'
-          : 'शिकायत की स्थिति अद्यतन हुई',
-        mr: forwardToCoordination
-          ? 'तक्रार फेरतपासणीसाठी पाठवली'
-          : 'तक्रारीची स्थिती अद्यतनित झाली',
+      {
+        status,
+        officerNotes: note,
+        forwardToCoordination,
       },
-      message: {
-        en: `${complaintId} updated by demo officer.${note ? ` Note: ${note}` : ''}`,
-        hi: `${complaintId} को डेमो अधिकारी द्वारा अद्यतन किया गया।${note ? ` टिप्पणी: ${note}` : ''}`,
-        mr: `${complaintId} डेमो अधिकाऱ्याद्वारे अद्यतनित केले.${note ? ` नोंद: ${note}` : ''}`,
-      },
-      timestamp: new Date().toISOString(),
-      read: false,
-      targetRoles: ['citizen', 'officer', 'admin'],
-    };
-    setNotifications((prev) => [notif, ...prev]);
+      user
+    );
+    setComplaints((prev) =>
+      prev.map((item) => (item.id === complaintId ? updated : item))
+    );
   };
 
   const markNotificationRead = (id: string) => {
@@ -204,12 +209,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         language,
         changeLanguage,
         user,
-        loginDemoRole,
-        loginCredentials,
-        registerCitizen,
+        authLoading,
+        setAuthenticatedSession,
         updateProfile,
         logout,
         complaints,
+        refreshComplaints,
         submitComplaint,
         updateComplaintStatus,
         notifications,

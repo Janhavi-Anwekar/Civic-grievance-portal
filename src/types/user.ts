@@ -16,6 +16,7 @@ export interface UserProfile {
   role: UserRole;
   departmentId?: string;
   designation?: string;
+  isMobileVerified?: boolean;
   createdAt: string;
   isDemoAccount?: boolean;
 }
@@ -24,7 +25,8 @@ export interface RegisterFormPayload {
   fullName: string;
   mobileNumber: string;
   email?: string;
-  password: string;
+  password?: string;
+  address?: string;
   preferredLanguage: LanguageCode;
   consentAccepted: boolean;
 }

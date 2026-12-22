@@ -7,33 +7,34 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { EmptyState, SuccessBanner } from '../components/CommonStates';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  SuccessBanner,
+} from '../components/CommonStates';
 import { StatusBadge, UrgencyBadge } from '../components/StatusBadge';
 import { useApp } from '../context/AppContext';
 import { DEPARTMENTS } from '../mock-data/departments';
+import { ApiError } from '../services/apiClient';
 import type { LanguageCode } from '../types/common';
-import type { GenderOption } from '../types/user';
 
 type ComplaintFilter = 'all' | 'pending' | 'in_progress' | 'resolved' | 'closed';
 
 export const UserProfilePage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { user, language, complaints, updateProfile, loginDemoRole } = useApp();
+  const { user, authLoading, language, complaints, updateProfile } = useApp();
 
   const [editing, setEditing] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
-  const [fullName, setFullName] = useState(user?.fullName ?? '');
-  const [mobileNumber, setMobileNumber] = useState(user?.mobileNumber ?? '');
-  const [email, setEmail] = useState(user?.email ?? '');
-  const [age, setAge] = useState(user?.age ? String(user.age) : '');
-  const [gender, setGender] = useState<GenderOption>(user?.gender ?? 'prefer_not_to_say');
-  const [residentialAddress, setResidentialAddress] = useState(
-    user?.residentialAddress ?? ''
-  );
-  const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>(
-    user?.preferredLanguage ?? language
-  );
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [residentialAddress, setResidentialAddress] = useState('');
+  const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>(language);
 
   const [filter, setFilter] = useState<ComplaintFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -41,44 +42,42 @@ export const UserProfilePage: React.FC = () => {
   const startEdit = () => {
     if (!user) return;
     setFullName(user.fullName);
-    setMobileNumber(user.mobileNumber);
     setEmail(user.email ?? '');
-    setAge(user.age ? String(user.age) : '');
-    setGender(user.gender ?? 'prefer_not_to_say');
     setResidentialAddress(user.residentialAddress ?? '');
     setPreferredLanguage(user.preferredLanguage);
     setSavedMsg('');
+    setSaveError('');
     setEditing(true);
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile({
-      fullName: fullName.trim() || user?.fullName,
-      mobileNumber: mobileNumber.trim() || user?.mobileNumber,
-      email: email.trim() || undefined,
-      age: age ? Number(age) : undefined,
-      gender,
-      residentialAddress: residentialAddress.trim(),
-      preferredLanguage,
-    });
-    setEditing(false);
-    setSavedMsg(t('profile.saveSuccess'));
+    if (saving) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      await updateProfile({
+        fullName: fullName.trim() || user?.fullName,
+        email: email.trim() ? email.trim() : null,
+        residentialAddress: residentialAddress.trim(),
+        preferredLanguage,
+      });
+      setEditing(false);
+      setSavedMsg(t('profile.saveSuccess'));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSaveError(err.validationMessages.join(' | ') || err.message);
+      } else {
+        setSaveError(t('complaintForm.networkUnavailable'));
+      }
+    } finally {
+      setSaving(false);
+    }
   };
 
   const userComplaints = useMemo(() => {
     if (!user) return [];
-    const mine =
-      user.role === 'citizen'
-        ? complaints.filter(
-            (c) =>
-              c.citizenId === user.id ||
-              c.citizenSnapshot.mobileNumber === user.mobileNumber ||
-              (user.isDemoAccount && c.citizenId === 'demo-citizen-1')
-          )
-        : complaints;
-
-    return mine.filter((c) => {
+    return complaints.filter((c) => {
       const matchesFilter =
         filter === 'all' ||
         (filter === 'pending' &&
@@ -102,6 +101,14 @@ export const UserProfilePage: React.FC = () => {
     });
   }, [user, complaints, filter, searchQuery, language]);
 
+  if (authLoading) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+        <LoadingState />
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
@@ -122,13 +129,12 @@ export const UserProfilePage: React.FC = () => {
             >
               {t('nav.login')}
             </Link>
-            <button
-              type="button"
-              onClick={() => loginDemoRole('citizen')}
+            <Link
+              to="/register"
               className="rounded-xl bg-[#0D7A6F] px-5 py-2.5 text-sm font-semibold text-white"
             >
-              {t('auth.loginAsCitizen')}
-            </button>
+              {t('nav.register')}
+            </Link>
           </div>
         </div>
       </div>
@@ -158,6 +164,11 @@ export const UserProfilePage: React.FC = () => {
           <SuccessBanner message={savedMsg} />
         </div>
       )}
+      {saveError && (
+        <div className="mt-5">
+          <ErrorState message={saveError} />
+        </div>
+      )}
 
       {/* A. Profile Overview */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
@@ -171,7 +182,8 @@ export const UserProfilePage: React.FC = () => {
                 {t('profile.overviewTitle')}
               </h2>
               <p className="text-xs text-slate-500">
-                {user.role.toUpperCase()} {user.isDemoAccount ? `· ${t('common.demoOnly')}` : ''}
+                {user.role.toUpperCase()}
+                {user.isMobileVerified ? ` · ${t('auth.otp.verifiedBadge')}` : ''}
               </p>
             </div>
           </div>
@@ -210,21 +222,7 @@ export const UserProfilePage: React.FC = () => {
                 {t(`languages.${user.preferredLanguage}`)}
               </dd>
             </div>
-            <div>
-              <dt className="text-xs text-slate-500">{t('complaintForm.age')}</dt>
-              <dd className="mt-0.5 font-medium text-slate-800">
-                {user.age ?? t('common.notSpecified')}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-slate-500">{t('complaintForm.gender')}</dt>
-              <dd className="mt-0.5 font-medium text-slate-800">
-                {user.gender
-                  ? t(`complaintForm.genders.${user.gender}`)
-                  : t('common.notSpecified')}
-              </dd>
-            </div>
-            <div className="sm:col-span-2">
+            <div className="sm:col-span-2 lg:col-span-4">
               <dt className="text-xs text-slate-500">{t('complaintForm.residentialAddress')}</dt>
               <dd className="mt-0.5 font-medium text-slate-800">
                 {user.residentialAddress || t('common.notSpecified')}
@@ -246,18 +244,6 @@ export const UserProfilePage: React.FC = () => {
               />
             </div>
             <div>
-              <label htmlFor="prof-mobile" className="block text-xs font-semibold text-slate-700">
-                {t('complaintForm.mobileNumber')}
-              </label>
-              <input
-                id="prof-mobile"
-                type="tel"
-                value={mobileNumber}
-                onChange={(e) => setMobileNumber(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
               <label htmlFor="prof-email" className="block text-xs font-semibold text-slate-700">
                 Email
               </label>
@@ -268,36 +254,6 @@ export const UserProfilePage: React.FC = () => {
                 onChange={(e) => setEmail(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
-            </div>
-            <div>
-              <label htmlFor="prof-age" className="block text-xs font-semibold text-slate-700">
-                {t('complaintForm.age')}
-              </label>
-              <input
-                id="prof-age"
-                type="number"
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="prof-gender" className="block text-xs font-semibold text-slate-700">
-                {t('complaintForm.gender')}
-              </label>
-              <select
-                id="prof-gender"
-                value={gender}
-                onChange={(e) => setGender(e.target.value as GenderOption)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-              >
-                <option value="male">{t('complaintForm.genders.male')}</option>
-                <option value="female">{t('complaintForm.genders.female')}</option>
-                <option value="other">{t('complaintForm.genders.other')}</option>
-                <option value="prefer_not_to_say">
-                  {t('complaintForm.genders.prefer_not_to_say')}
-                </option>
-              </select>
             </div>
             <div>
               <label htmlFor="prof-lang" className="block text-xs font-semibold text-slate-700">
@@ -329,7 +285,8 @@ export const UserProfilePage: React.FC = () => {
             <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-3">
               <button
                 type="submit"
-                className="rounded-lg bg-[#0D7A6F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#095d54]"
+                disabled={saving}
+                className="rounded-lg bg-[#0D7A6F] px-4 py-2 text-xs font-semibold text-white hover:bg-[#095d54] disabled:opacity-60"
               >
                 {t('common.save')}
               </button>
@@ -368,7 +325,6 @@ export const UserProfilePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Filter Pills */}
         <div className="mt-4 flex flex-wrap gap-2">
           {(['all', 'pending', 'in_progress', 'resolved', 'closed'] as ComplaintFilter[]).map(
             (key) => (
@@ -388,7 +344,6 @@ export const UserProfilePage: React.FC = () => {
           )}
         </div>
 
-        {/* Table / Cards */}
         <div className="mt-5">
           {userComplaints.length === 0 ? (
             <EmptyState
@@ -408,7 +363,6 @@ export const UserProfilePage: React.FC = () => {
             />
           ) : (
             <>
-              {/* Desktop Table */}
               <div className="hidden overflow-x-auto lg:block">
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
@@ -479,7 +433,6 @@ export const UserProfilePage: React.FC = () => {
                 </table>
               </div>
 
-              {/* Mobile / Tablet Card List */}
               <div className="space-y-3 lg:hidden">
                 {userComplaints.map((c) => {
                   const dept = DEPARTMENTS.find((d) => d.id === c.departmentId);

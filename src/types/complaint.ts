@@ -117,9 +117,11 @@ export interface Complaint {
 }
 
 export interface NewComplaintSubmission {
-  citizenSnapshot: CitizenSnapshot;
+  citizenSnapshot?: CitizenSnapshot;
   title?: string;
   description: string;
+  category?: string;
+  subcategory?: string;
   inputLanguage: LanguageCode;
   location: ComplaintLocation;
   durationOfProblem: string;
@@ -128,4 +130,5 @@ export interface NewComplaintSubmission {
   attachments: ComplaintAttachment[];
   inputMethod: 'text' | 'voice';
   voiceTranscript?: string;
+  idempotencyKey?: string;
 }

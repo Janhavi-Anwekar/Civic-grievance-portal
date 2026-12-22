@@ -1,47 +1,62 @@
-import React, { useState } from 'react';
-import { CheckCircle2, RefreshCw, Smartphone } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Loader2, RefreshCw, Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { ErrorState, SuccessBanner } from '../components/CommonStates';
 import { useApp } from '../context/AppContext';
+import { ApiError } from '../services/apiClient';
+import { authService } from '../services/authService';
 import type { LanguageCode } from '../types/common';
 
 export const RegisterPage: React.FC = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { language, registerCitizen } = useApp();
+  const { language, setAuthenticatedSession } = useApp();
 
   const [step, setStep] = useState<'form' | 'otp'>('form');
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>(language);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // OTP state
   const [otp, setOtp] = useState('');
   const [otpError, setOtpError] = useState('');
   const [resentMessage, setResentMessage] = useState('');
+  const [deliveryMode, setDeliveryMode] = useState<'sms' | 'dev_local_file'>('sms');
+  const [cooldown, setCooldown] = useState(0);
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
+
+  const normalizedMobile = mobileNumber.replace(/\D/g, '').slice(-10);
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
     if (!fullName.trim()) {
       setError(t('auth.errors.nameRequired'));
       return;
     }
-    if (mobileNumber.replace(/\D/g, '').length !== 10) {
+    if (!/^[6-9]\d{9}$/.test(normalizedMobile)) {
       setError(t('auth.errors.mobileInvalid'));
       return;
     }
-    if (password.length < 6) {
+    if (password && password.length < 6) {
       setError(t('auth.errors.passwordMin'));
       return;
     }
-    if (password !== confirmPassword) {
+    if (password && password !== confirmPassword) {
       setError(t('auth.errors.passwordMismatch'));
       return;
     }
@@ -50,26 +65,94 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
-    setStep('otp');
+    setSubmitting(true);
+    try {
+      const dispatch = await authService.registerStart({
+        fullName,
+        mobileNumber: normalizedMobile,
+        email,
+        password: password || undefined,
+        address,
+        preferredLanguage,
+        consentAccepted: consent,
+      });
+      setDeliveryMode(dispatch.deliveryMode);
+      setCooldown(dispatch.resendCooldownSeconds);
+      setOtp('');
+      setOtpError('');
+      setResentMessage('');
+      setStep('otp');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(
+          err.isNetworkError
+            ? t('complaintForm.networkUnavailable')
+            : err.validationMessages.join(' | ') || err.message
+        );
+      } else {
+        setError(t('complaintForm.networkUnavailable'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setOtpError('');
-    if (otp.trim() !== '123456') {
-      setOtpError(t('auth.otp.invalidOtp'));
+    const cleanedOtp = otp.trim();
+    if (!/^\d{6}$/.test(cleanedOtp)) {
+      setOtpError(t('auth.otp.invalidFormat'));
       return;
     }
 
-    registerCitizen({
-      fullName,
-      mobileNumber: mobileNumber.replace(/\D/g, '').slice(-10),
-      email,
-      password,
-      preferredLanguage,
-      consentAccepted: consent,
-    });
-    navigate('/profile');
+    setSubmitting(true);
+    try {
+      const verifiedUser = await authService.verifyRegistrationOtp(
+        normalizedMobile,
+        cleanedOtp
+      );
+      await setAuthenticatedSession(verifiedUser);
+      navigate('/profile');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setOtpError(
+          err.isNetworkError
+            ? t('complaintForm.networkUnavailable')
+            : err.validationMessages.join(' | ') || err.message
+        );
+      } else {
+        setOtpError(t('complaintForm.networkUnavailable'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (submitting || cooldown > 0) return;
+    setOtpError('');
+    setResentMessage('');
+    setSubmitting(true);
+    try {
+      const dispatch = await authService.resendOtp(normalizedMobile, 'register');
+      setDeliveryMode(dispatch.deliveryMode);
+      setCooldown(dispatch.resendCooldownSeconds);
+      setResentMessage(t('auth.otp.resentSuccess'));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setOtpError(
+          err.isNetworkError
+            ? t('complaintForm.networkUnavailable')
+            : err.validationMessages.join(' | ') || err.message
+        );
+      } else {
+        setOtpError(t('complaintForm.networkUnavailable'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -134,10 +217,25 @@ export const RegisterPage: React.FC = () => {
                 </div>
               </div>
 
+              <div>
+                <label htmlFor="reg-address" className="block text-xs font-semibold text-slate-700">
+                  {t('complaintForm.residentialAddress')}{' '}
+                  <span className="font-normal text-slate-400">({t('common.optional')})</span>
+                </label>
+                <input
+                  id="reg-address"
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none"
+                />
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label htmlFor="reg-pass" className="block text-xs font-semibold text-slate-700">
-                    {t('auth.passwordLabel')} *
+                    {t('auth.passwordLabel')}{' '}
+                    <span className="font-normal text-slate-400">({t('common.optional')})</span>
                   </label>
                   <input
                     id="reg-pass"
@@ -150,7 +248,8 @@ export const RegisterPage: React.FC = () => {
 
                 <div>
                   <label htmlFor="reg-confirm" className="block text-xs font-semibold text-slate-700">
-                    {t('auth.confirmPasswordLabel')} *
+                    {t('auth.confirmPasswordLabel')}{' '}
+                    <span className="font-normal text-slate-400">({t('common.optional')})</span>
                   </label>
                   <input
                     id="reg-confirm"
@@ -190,8 +289,10 @@ export const RegisterPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-[#0D7A6F] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#095d54]"
+                disabled={submitting}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D7A6F] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#095d54] disabled:cursor-not-allowed disabled:opacity-60"
               >
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 {t('auth.registerButton')}
               </button>
             </form>
@@ -204,7 +305,6 @@ export const RegisterPage: React.FC = () => {
             </p>
           </>
         ) : (
-          /* OTP Verification Interface */
           <div>
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E6F4F2] text-[#0D7A6F]">
@@ -215,14 +315,16 @@ export const RegisterPage: React.FC = () => {
                   {t('auth.otp.title')}
                 </h1>
                 <p className="text-xs text-slate-600">
-                  {t('auth.otp.subtitle')} ({mobileNumber})
+                  {t('auth.otp.subtitle')} ({normalizedMobile})
                 </p>
               </div>
             </div>
 
-            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
-              {t('auth.otp.demoHint')}
-            </div>
+            {deliveryMode === 'dev_local_file' && (
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+                {t('auth.otp.devLogHint')}
+              </div>
+            )}
 
             {otpError && (
               <div className="mt-4">
@@ -247,16 +349,21 @@ export const RegisterPage: React.FC = () => {
                   maxLength={6}
                   value={otp}
                   onChange={(e) => setOtp(e.target.value)}
-                  placeholder="123456"
+                  placeholder="••••••"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-3 text-center font-mono text-lg tracking-[0.4em] focus:border-[#0D7A6F] focus:outline-none"
                 />
               </div>
 
               <button
                 type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-5 py-3 text-sm font-semibold text-white hover:bg-[#173d61]"
+                disabled={submitting}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0F2942] px-5 py-3 text-sm font-semibold text-white hover:bg-[#173d61] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                )}
                 {t('auth.otp.verifyButton')}
               </button>
 
@@ -270,11 +377,14 @@ export const RegisterPage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setResentMessage(t('auth.otp.resentMessage'))}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D7A6F] hover:underline"
+                  disabled={submitting || cooldown > 0}
+                  onClick={handleResendOtp}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D7A6F] hover:underline disabled:cursor-not-allowed disabled:text-slate-400"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('auth.otp.resendButton')}
+                  {cooldown > 0
+                    ? `${t('auth.otp.resendIn')} ${cooldown}s`
+                    : t('auth.otp.resendButton')}
                 </button>
               </div>
             </form>

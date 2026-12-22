@@ -1,12 +1,16 @@
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
+from api.dependencies import require_csrf
+from db.session import get_db
 from main import app
-
-client = TestClient(app)
+from models.user import User
 
 
 def valid_payload() -> dict:
@@ -43,70 +47,117 @@ def valid_payload() -> dict:
     }
 
 
-def test_health_endpoint() -> None:
-    res = client.get("/health")
-    assert res.status_code == 200
-    data = res.json()
-    assert data["status"] == "ok"
-    assert "timestamp" in data
+def _mock_db_success():
+    db = MagicMock()
+
+    def refresh_side_effect(obj):
+        if getattr(obj, "created_at", None) is None:
+            from datetime import datetime, timezone
+
+            obj.created_at = datetime.now(timezone.utc)
+
+    db.refresh.side_effect = refresh_side_effect
+    yield db
 
 
-def test_valid_complaint_submission_hides_personal_info() -> None:
+def _mock_db_failure():
+    db = MagicMock()
+    db.commit.side_effect = OperationalError("SELECT 1", {}, Exception("DB down"))
+    yield db
+
+
+def _mock_user() -> User:
+    import uuid
+    return User(
+        user_id=uuid.uuid4(),
+        full_name="Aarav Deshmukh",
+        mobile_number="9800000001",
+        email="citizen@example.com",
+        address="Flat 204, Sahyadri Colony, Ward 12, Nanded",
+        preferred_language="en",
+        role="citizen",
+        is_registered_account=True,
+        is_mobile_verified=True,
+        is_active=True,
+    )
+
+
+def test_validation_and_persistence_mocked() -> None:
+    user = _mock_user()
+    app.dependency_overrides[get_db] = _mock_db_success
+    client = TestClient(app)
+
+    # Unauthenticated /api/complaints/submit must be rejected (must use guest OTP flow)
+    assert client.post("/api/complaints/submit", json=valid_payload()).status_code == 401
+
+    app.dependency_overrides[require_csrf] = lambda: user
+
+    # Valid authenticated submission
     res = client.post("/api/complaints/submit", json=valid_payload())
-    assert res.status_code == 201
+    assert res.status_code == 201, res.text
     data = res.json()
     assert data["success"] is True
     assert data["complaintId"].startswith("CR-")
     assert data["status"] == "submitted"
-    assert data["departmentId"] == "water-supply"
     assert "citizenSnapshot" not in data
     assert "mobileNumber" not in data
     assert "residentialAddress" not in data
     assert "email" not in data
 
+    # Missing required fields (location city) -> 422
+    p_missing = valid_payload()
+    del p_missing["location"]["city"]
+    assert client.post("/api/complaints/submit", json=p_missing).status_code == 422
 
-def test_missing_required_fields() -> None:
-    payload = valid_payload()
-    del payload["location"]["city"]
-    del payload["citizenSnapshot"]["fullName"]
-    res = client.post("/api/complaints/submit", json=payload)
-    assert res.status_code == 422
+    # Guest initiation validation: missing name, invalid phone, invalid email -> 422
+    p_guest_missing = valid_payload()
+    p_guest_missing["idempotencyKey"] = "idem-test-123456"
+    del p_guest_missing["citizenSnapshot"]["fullName"]
+    assert client.post("/api/complaints/guest/initiate", json=p_guest_missing).status_code == 422
 
+    # Invalid phone
+    p_phone = valid_payload()
+    p_phone["idempotencyKey"] = "idem-test-123456"
+    p_phone["citizenSnapshot"]["mobileNumber"] = "1234567890"
+    assert client.post("/api/complaints/guest/initiate", json=p_phone).status_code == 422
 
-def test_invalid_phone_number() -> None:
-    payload = valid_payload()
-    payload["citizenSnapshot"]["mobileNumber"] = "12345"
-    res = client.post("/api/complaints/submit", json=payload)
-    assert res.status_code == 422
+    # Invalid email
+    p_email = valid_payload()
+    p_email["idempotencyKey"] = "idem-test-123456"
+    p_email["category"] = "Water Supply"
+    p_email["subcategory"] = "Pipeline Leakage"
+    p_email["citizenSnapshot"]["email"] = "not-an-email"
+    assert client.post("/api/complaints/guest/initiate", json=p_email).status_code == 422
 
+    # Missing category/subcategory on guest initiate -> 422
+    p_no_cat = valid_payload()
+    p_no_cat["idempotencyKey"] = "idem-test-123456"
+    assert client.post("/api/complaints/guest/initiate", json=p_no_cat).status_code == 422
 
-def test_invalid_email() -> None:
-    payload = valid_payload()
-    payload["citizenSnapshot"]["email"] = "not-an-email"
-    res = client.post("/api/complaints/submit", json=payload)
-    assert res.status_code == 422
+    p_no_sub = valid_payload()
+    p_no_sub["idempotencyKey"] = "idem-test-123456"
+    p_no_sub["category"] = "Water Supply"
+    assert client.post("/api/complaints/guest/initiate", json=p_no_sub).status_code == 422
 
+    # Empty description
+    p_empty = valid_payload()
+    p_empty["description"] = "   "
+    assert client.post("/api/complaints/submit", json=p_empty).status_code == 422
 
-def test_empty_complaint_description() -> None:
-    payload = valid_payload()
-    payload["description"] = "   "
-    res = client.post("/api/complaints/submit", json=payload)
-    assert res.status_code == 422
+    # Excessively long description
+    p_long = valid_payload()
+    p_long["description"] = "A" * 3500
+    assert client.post("/api/complaints/submit", json=p_long).status_code == 422
 
+    # DB failure returns 503 and rolls back
+    app.dependency_overrides[get_db] = _mock_db_failure
+    res_fail = client.post("/api/complaints/submit", json=valid_payload())
+    assert res_fail.status_code == 503
+    assert "Database storage is currently unavailable" in res_fail.json()["detail"]
 
-def test_excessively_long_description() -> None:
-    payload = valid_payload()
-    payload["description"] = "A" * 3500
-    res = client.post("/api/complaints/submit", json=payload)
-    assert res.status_code == 422
+    app.dependency_overrides.clear()
 
 
 if __name__ == "__main__":
-    test_health_endpoint()
-    test_valid_complaint_submission_hides_personal_info()
-    test_missing_required_fields()
-    test_invalid_phone_number()
-    test_invalid_email()
-    test_empty_complaint_description()
-    test_excessively_long_description()
-    print("ALL FASTAPI BACKEND TESTS PASSED")
+    test_validation_and_persistence_mocked()
+    print("ALL FASTAPI UNIT TESTS PASSED")

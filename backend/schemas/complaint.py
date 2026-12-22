@@ -1,6 +1,7 @@
 import re
 from typing import List, Literal, Optional
-from pydantic import BaseModel, EmailStr, Field, field_validator
+import uuid
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 LanguageCode = Literal["en", "hi", "mr"]
 GenderOption = Literal["male", "female", "other", "prefer_not_to_say"]
@@ -69,9 +70,11 @@ class AttachmentMetadataIn(BaseModel):
 
 
 class ComplaintSubmissionRequest(BaseModel):
-    citizenSnapshot: CitizenSnapshotIn
+    citizenSnapshot: Optional[CitizenSnapshotIn] = None
     title: Optional[str] = Field(default=None, max_length=200)
     description: str = Field(..., min_length=15, max_length=3000)
+    category: Optional[str] = Field(default=None, max_length=120)
+    subcategory: Optional[str] = Field(default=None, max_length=120)
     inputLanguage: LanguageCode = "en"
     location: ComplaintLocationIn
     durationOfProblem: str = Field(..., min_length=1, max_length=100)
@@ -80,13 +83,17 @@ class ComplaintSubmissionRequest(BaseModel):
     attachments: List[AttachmentMetadataIn] = Field(default_factory=list, max_length=10)
     inputMethod: InputMethod = "text"
     voiceTranscript: Optional[str] = Field(default=None, max_length=3000)
+    idempotencyKey: Optional[str] = Field(default=None, min_length=8, max_length=64)
 
     @field_validator(
         "title",
         "description",
+        "category",
+        "subcategory",
         "durationOfProblem",
         "preferredDepartmentId",
         "voiceTranscript",
+        "idempotencyKey",
         mode="before",
     )
     @classmethod
@@ -104,6 +111,53 @@ class ComplaintSubmissionRequest(BaseModel):
         return value
 
 
+class GuestComplaintInitiateRequest(ComplaintSubmissionRequest):
+    citizenSnapshot: CitizenSnapshotIn
+    category: str = Field(..., min_length=2, max_length=120)
+    subcategory: str = Field(..., min_length=2, max_length=120)
+    idempotencyKey: str = Field(..., min_length=8, max_length=64)
+
+    @field_validator("category", "subcategory")
+    @classmethod
+    def ensure_mandatory_classification(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Category and subcategory must be at least 2 characters.")
+        return cleaned
+
+
+class GuestComplaintInitiateResponse(BaseModel):
+    success: bool = True
+    submissionToken: str
+    expiresInSeconds: int
+    resendCooldownSeconds: int
+    deliveryMode: Literal["sms", "dev_local_file"]
+    message: str
+
+
+class GuestComplaintVerifyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    submissionToken: uuid.UUID
+    otp: str = Field(..., min_length=6, max_length=6)
+
+    @field_validator("otp", mode="before")
+    @classmethod
+    def validate_otp_digits(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("OTP must be a 6-digit code.")
+        cleaned = value.strip()
+        if not re.fullmatch(r"\d{6}", cleaned):
+            raise ValueError("OTP must be a 6-digit numeric code.")
+        return cleaned
+
+
+class GuestComplaintResendRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    submissionToken: uuid.UUID
+
+
 class ComplaintSubmissionResponse(BaseModel):
     success: bool = True
     complaintId: str
@@ -117,4 +171,89 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str
     version: str
+    database: Literal["connected", "unavailable"]
     timestamp: str
+
+
+ComplaintStatusLiteral = Literal[
+    "submitted",
+    "under_review",
+    "assigned",
+    "in_progress",
+    "awaiting_citizen",
+    "resolved",
+    "closed",
+    "rejected",
+]
+
+
+class ComplaintSummaryOut(BaseModel):
+    complaintId: str
+    userId: str
+    title: Optional[str] = None
+    description: str
+    category: Optional[str] = None
+    subcategory: Optional[str] = None
+    departmentId: Optional[str] = None
+    locationAddress: str
+    locationCity: str
+    locationArea: str
+    locationWard: Optional[str] = None
+    duration: str
+    affectedCount: Optional[int] = None
+    inputLanguage: LanguageCode
+    inputMethod: InputMethod = "text"
+    status: ComplaintStatusLiteral
+    officerNotes: Optional[str] = None
+    createdAt: str
+    updatedAt: str
+
+
+class OfficerComplaintOut(ComplaintSummaryOut):
+    citizenName: str
+
+
+class OfficerComplaintUpdateRequest(BaseModel):
+    status: ComplaintStatusLiteral
+    officerNotes: Optional[str] = Field(default=None, max_length=1500)
+    forwardToCoordination: bool = False
+
+
+class PublicTrackComplaintRequest(BaseModel):
+    complaintId: str = Field(..., min_length=4, max_length=32)
+    mobileNumber: str = Field(..., min_length=10, max_length=15)
+
+    @field_validator("complaintId", mode="before")
+    @classmethod
+    def normalize_complaint_id(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("Complaint ID must be a string.")
+        cleaned = value.strip().upper()
+        if not cleaned or not re.fullmatch(r"[A-Z0-9-]{4,32}", cleaned):
+            raise ValueError("Enter a valid Complaint / Tracking ID.")
+        return cleaned
+
+    @field_validator("mobileNumber", mode="before")
+    @classmethod
+    def normalize_mobile(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("Mobile number must be a string.")
+        digits = re.sub(r"\D", "", value.strip())
+        if len(digits) == 12 and digits.startswith("91"):
+            digits = digits[2:]
+        if not MOBILE_PATTERN.match(digits):
+            raise ValueError(
+                "Enter a valid 10-digit Indian mobile number starting with 6-9."
+            )
+        return digits
+
+
+class PublicTrackComplaintResponse(BaseModel):
+    complaintId: str
+    departmentId: str
+    status: ComplaintStatusLiteral
+    createdAt: str
+    updatedAt: str
+    statusSummary: str
+
+

@@ -28,8 +28,8 @@ export const Navbar: React.FC = () => {
     { to: '/about', label: t('nav.aboutUs') },
   ];
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     setMobileOpen(false);
     navigate('/');
   };

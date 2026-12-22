@@ -1,27 +1,36 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
-  Mic,
-  Pause,
-  Play,
-  RotateCcw,
-  Square,
-  Volume2,
   Cpu,
+  Loader2,
+  Mic,
+  RotateCcw,
+  Sparkles,
+  Square,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  VoiceApiError,
+  voiceService,
+  type VoiceExtractionContext,
+  type VoiceExtractResult,
+} from '../services/voiceService';
 import type { LanguageCode } from '../types/common';
-
-const MOCK_TRANSCRIPTS: Record<LanguageCode, string> = {
-  en: 'There has been a major drinking water pipeline leak near the main gate of Sahyadri Colony, Ward 12, for the past three days. Water is wasting continuously on the road and causing inconvenience to elderly citizens and school children.',
-  hi: 'वार्ड 12 में सह्याद्री कॉलोनी के मुख्य द्वार के पास पिछले तीन दिनों से पीने के पानी की मुख्य पाइपलाइन से लगातार पानी बह रहा है। सड़क पर जलभराव होने से बुजुर्गों और स्कूली बच्चों को आने-जाने में भारी परेशानी हो रही है।',
-  mr: 'प्रभाग १२ मधील सह्याद्री कॉलनीच्या मुख्य प्रवेशद्वाराजवळ गेल्या तीन दिवसांपासून पिण्याच्या पाण्याच्या मुख्य पाइपलाइनमधून सतत पाणी गळती होत आहे. रस्त्यावर पाणी साचल्यामुळे ज्येष्ठ नागरिक आणि शालेय विद्यार्थ्यांना चालणे कठीण झाले आहे.',
-};
 
 interface VoiceInputProps {
   defaultLanguage?: LanguageCode;
   initialTranscript?: string;
   onApplyTranscript?: (transcript: string, voiceLanguage: LanguageCode) => void;
+  onApplyExtractedFields?: (
+    extracted: VoiceExtractResult,
+    transcript: string,
+    voiceLanguage: LanguageCode
+  ) => void;
+  extractionContext?: VoiceExtractionContext;
+  hideLanguageSelector?: boolean;
+  titleOverride?: string;
+  subtitleOverride?: string;
   compact?: boolean;
 }
 
@@ -29,16 +38,28 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
   defaultLanguage = 'en',
   initialTranscript = '',
   onApplyTranscript,
+  onApplyExtractedFields,
+  extractionContext,
+  hideLanguageSelector = false,
+  titleOverride,
+  subtitleOverride,
   compact = false,
 }) => {
   const { t } = useTranslation();
   const [voiceLang, setVoiceLang] = useState<LanguageCode>(defaultLanguage);
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
-  const [hasRecording, setHasRecording] = useState(Boolean(initialTranscript));
-  const [isPlayingPreview, setIsPlayingPreview] = useState(false);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [transcript, setTranscript] = useState(initialTranscript);
   const [applied, setApplied] = useState(false);
+  const [extractedApplied, setExtractedApplied] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   useEffect(() => {
     setVoiceLang(defaultLanguage);
@@ -53,12 +74,15 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
   }, [isRecording]);
 
   useEffect(() => {
-    if (!isPlayingPreview) return;
-    const timer = window.setTimeout(() => {
-      setIsPlayingPreview(false);
-    }, 3500);
-    return () => window.clearTimeout(timer);
-  }, [isPlayingPreview]);
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+      }
+      if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
+      }
+    };
+  }, [audioUrl]);
 
   const formatDuration = (totalSec: number) => {
     const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
@@ -66,36 +90,115 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
     return `${mins}:${secs}`;
   };
 
-  const handleStart = () => {
-    setIsRecording(true);
-    setHasRecording(false);
-    setSeconds(0);
+  const stopMediaTracks = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+  };
+
+  const handleStart = async () => {
+    setVoiceNotice('');
     setApplied(false);
+    setExtractedApplied(false);
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function' ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setVoiceNotice(t('voice.micUnsupported'));
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      chunksRef.current = [];
+
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        stopMediaTracks();
+        const blob = new Blob(chunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        if (audioUrl) {
+          URL.revokeObjectURL(audioUrl);
+        }
+        const nextUrl = URL.createObjectURL(blob);
+        setAudioUrl(nextUrl);
+
+        if (blob.size === 0) return;
+
+        setIsTranscribing(true);
+        setVoiceNotice('');
+        try {
+          const result = await voiceService.transcribeVoiceAudio(blob, voiceLang);
+          setTranscript(result.transcript);
+          setVoiceLang(result.detectedLanguage);
+        } catch (err) {
+          if (err instanceof VoiceApiError) {
+            setVoiceNotice(
+              err.status === 503 || err.isNetworkError
+                ? `${t('voice.aiUnavailable')} (${err.message})`
+                : err.message
+            );
+          } else {
+            setVoiceNotice(t('voice.aiUnavailable'));
+          }
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setSeconds(0);
+      setIsRecording(true);
+    } catch {
+      stopMediaTracks();
+      setVoiceNotice(t('voice.micPermissionError'));
+    }
   };
 
   const handleStop = () => {
     setIsRecording(false);
-    setHasRecording(true);
-    if (!transcript.trim()) {
-      setTranscript(MOCK_TRANSCRIPTS[voiceLang]);
+    if (
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== 'inactive'
+    ) {
+      mediaRecorderRef.current.stop();
+    } else {
+      stopMediaTracks();
     }
   };
 
   const handleReset = () => {
-    setIsRecording(false);
-    setHasRecording(false);
-    setIsPlayingPreview(false);
+    if (isRecording) {
+      handleStop();
+    }
+    if (audioUrl) {
+      URL.revokeObjectURL(audioUrl);
+      setAudioUrl(null);
+    }
     setSeconds(0);
     setTranscript('');
     setApplied(false);
-  };
-
-  const handleLoadSampleForLanguage = (lang: LanguageCode) => {
-    setVoiceLang(lang);
-    if (hasRecording) {
-      setTranscript(MOCK_TRANSCRIPTS[lang]);
-      setApplied(false);
-    }
+    setExtractedApplied(false);
+    setVoiceNotice('');
   };
 
   const handleApply = () => {
@@ -104,36 +207,73 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
     setApplied(true);
   };
 
+  const handleExtractFields = async () => {
+    if (!onApplyExtractedFields) return;
+    if (transcript.trim().length < 3) {
+      setVoiceNotice(t('voice.emptyTranscriptError'));
+      return;
+    }
+
+    setIsExtracting(true);
+    setVoiceNotice('');
+    try {
+      const extracted = await voiceService.extractVoiceDetails(
+        transcript.trim(),
+        voiceLang,
+        extractionContext
+      );
+      onApplyExtractedFields(extracted, transcript.trim(), voiceLang);
+      setExtractedApplied(true);
+      setApplied(true);
+    } catch (err) {
+      if (err instanceof VoiceApiError) {
+        setVoiceNotice(
+          err.status === 503 || err.isNetworkError
+            ? `${t('voice.aiUnavailable')} (${err.message})`
+            : err.message
+        );
+      } else {
+        setVoiceNotice(t('voice.aiUnavailable'));
+      }
+    } finally {
+      setIsExtracting(false);
+    }
+  };
+
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-[#0F2942]">
-            {t('voice.title')}
+            {titleOverride ?? t('voice.title')}
           </h3>
           {!compact && (
-            <p className="mt-0.5 text-sm text-slate-600">{t('voice.subtitle')}</p>
+            <p className="mt-0.5 text-sm text-slate-600">
+              {subtitleOverride ?? t('voice.subtitle')}
+            </p>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="voice-sim-lang"
-            className="text-xs font-medium text-slate-600"
-          >
-            {t('voice.mockLanguageLabel')}:
-          </label>
-          <select
-            id="voice-sim-lang"
-            value={voiceLang}
-            onChange={(e) => handleLoadSampleForLanguage(e.target.value as LanguageCode)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800"
-          >
-            <option value="en">English</option>
-            <option value="hi">हिंदी</option>
-            <option value="mr">मराठी</option>
-          </select>
-        </div>
+        {!hideLanguageSelector && (
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="voice-sim-lang"
+              className="text-xs font-medium text-slate-600"
+            >
+              {t('voice.mockLanguageLabel')}:
+            </label>
+            <select
+              id="voice-sim-lang"
+              value={voiceLang}
+              onChange={(e) => setVoiceLang(e.target.value as LanguageCode)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800"
+            >
+              <option value="en">English</option>
+              <option value="hi">हिंदी</option>
+              <option value="mr">मराठी</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Controls */}
@@ -141,11 +281,12 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
         {!isRecording ? (
           <button
             type="button"
+            disabled={isTranscribing}
             onClick={handleStart}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#0D7A6F] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095c54]"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#0D7A6F] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095c54] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Mic className="h-4 w-4" aria-hidden="true" />
-            {hasRecording ? t('voice.reRecord') : t('voice.startRecording')}
+            {audioUrl ? t('voice.reRecord') : t('voice.startRecording')}
           </button>
         ) : (
           <button
@@ -168,7 +309,14 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
           </div>
         )}
 
-        {hasRecording && !isRecording && (
+        {isTranscribing && (
+          <div className="flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            <span>{t('voice.transcribing')}</span>
+          </div>
+        )}
+
+        {(audioUrl || transcript) && !isRecording && (
           <button
             type="button"
             onClick={handleReset}
@@ -180,47 +328,20 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
         )}
       </div>
 
-      {/* Simulated Audio Preview */}
-      {hasRecording && !isRecording && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setIsPlayingPreview((prev) => !prev)}
-              aria-label={t('voice.audioPreview')}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0F2942] text-white hover:bg-[#173d61]"
-            >
-              {isPlayingPreview ? (
-                <Pause className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Play className="ml-0.5 h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-            <div>
-              <p className="text-xs font-semibold text-slate-800">
-                {t('voice.audioPreview')}
-              </p>
-              <p className="text-[11px] text-slate-500">
-                {formatDuration(Math.max(seconds, 6))} · Mock Audio Stream
-              </p>
-            </div>
-          </div>
+      {/* Recorded Audio Preview */}
+      {audioUrl && !isRecording && (
+        <div className="mt-4 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5">
+          <p className="mb-1.5 text-xs font-semibold text-slate-800">
+            {t('voice.audioPreview')} ({formatDuration(seconds)})
+          </p>
+          <audio controls src={audioUrl} className="w-full h-9" />
+        </div>
+      )}
 
-          <div className="flex flex-1 items-center gap-1 px-2 min-w-32 max-w-xs" aria-hidden="true">
-            {[28, 46, 70, 35, 85, 60, 42, 78, 52, 65, 38, 72, 48, 30].map(
-              (height, idx) => (
-                <span
-                  key={idx}
-                  className={`w-1.5 rounded-full transition-all ${
-                    isPlayingPreview ? 'bg-[#0D7A6F]' : 'bg-slate-300'
-                  }`}
-                  style={{ height: `${Math.round(height * 0.28)}px` }}
-                />
-              )
-            )}
-          </div>
-
-          <Volume2 className="h-4 w-4 text-slate-400" aria-hidden="true" />
+      {voiceNotice && (
+        <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+          <span>{voiceNotice}</span>
         </div>
       )}
 
@@ -239,33 +360,58 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
           onChange={(e) => {
             setTranscript(e.target.value);
             setApplied(false);
+            setExtractedApplied(false);
           }}
           placeholder={t('voice.transcriptPlaceholder')}
           className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0D7A6F] focus:outline-none"
         />
 
-        {onApplyTranscript && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={!transcript.trim()}
-              onClick={handleApply}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#173d61] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('voice.applyTranscript')}
-            </button>
+        {(onApplyTranscript || onApplyExtractedFields) && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+            {onApplyExtractedFields && (
+              <button
+                type="button"
+                disabled={!transcript.trim() || isExtracting}
+                onClick={handleExtractFields}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D7A6F] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#095d54] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isExtracting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {isExtracting ? t('voice.extracting') : t('voice.extractDetails')}
+              </button>
+            )}
 
-            {applied && (
+            {onApplyTranscript && (
+              <button
+                type="button"
+                disabled={!transcript.trim()}
+                onClick={handleApply}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2942] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#173d61] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('voice.applyTranscript')}
+              </button>
+            )}
+
+            {extractedApplied ? (
               <span className="text-xs font-semibold text-emerald-700">
-                ✓ {t('voice.appliedBadge')}
+                ✓ {t('voice.extractedBadge')}
               </span>
+            ) : (
+              applied && (
+                <span className="text-xs font-semibold text-emerald-700">
+                  ✓ {t('voice.appliedBadge')}
+                </span>
+              )
             )}
           </div>
         )}
       </div>
 
-      {/* Future AI Pipeline Transparency Note */}
+      {/* Remote AI Pipeline Transparency Note */}
       <div className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 bg-white/80 px-3 py-2 text-xs text-slate-600">
         <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-[#0F2942]" aria-hidden="true" />
         <span>{t('voice.futurePipelineNote')}</span>

@@ -1,17 +1,49 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Building2, Layers, Shield, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { ErrorState, LoadingState } from '../components/CommonStates';
 import { useApp } from '../context/AppContext';
 import { DEPARTMENTS } from '../mock-data/departments';
-import { DEMO_USERS } from '../mock-data/users';
+import { ApiError } from '../services/apiClient';
+import { complaintService } from '../services/complaintService';
+import type { UserProfile } from '../types/user';
 
 type AdminTab = 'overview' | 'users' | 'departments' | 'categories';
 
 export const AdminDashboardPage: React.FC = () => {
   const { t } = useTranslation();
-  const { user, language, complaints, loginDemoRole } = useApp();
+  const { user, authLoading, language, complaints } = useApp();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
+  const [usersError, setUsersError] = useState('');
+
+  useEffect(() => {
+    if (!user || user.role !== 'admin') return;
+    let active = true;
+    complaintService
+      .fetchAdminUsers()
+      .then((list) => {
+        if (active) setRegisteredUsers(list);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError) {
+          setUsersError(err.validationMessages.join(' | ') || err.message);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  if (authLoading) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+        <LoadingState />
+      </div>
+    );
+  }
 
   if (!user || user.role !== 'admin') {
     return (
@@ -21,18 +53,11 @@ export const AdminDashboardPage: React.FC = () => {
           <h1 className="mt-3 text-xl font-bold text-[#0F2942]">
             {t('admin.title')}
           </h1>
-          <p className="mt-2 text-sm text-slate-600">{t('admin.authWarning')}</p>
+          <p className="mt-2 text-sm text-slate-600">{t('admin.authRequiredDesc')}</p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => loginDemoRole('admin')}
-              className="rounded-xl bg-[#0F2942] px-5 py-2.5 text-sm font-semibold text-white"
-            >
-              {t('auth.loginAsAdmin')}
-            </button>
             <Link
               to="/login"
-              className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700"
+              className="rounded-xl bg-[#0F2942] px-5 py-2.5 text-sm font-semibold text-white"
             >
               {t('nav.login')}
             </Link>
@@ -51,7 +76,6 @@ export const AdminDashboardPage: React.FC = () => {
         <p className="mt-1 text-sm text-slate-600">{t('admin.subtitle')}</p>
       </div>
 
-      {/* Tabs */}
       <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {(['overview', 'users', 'departments', 'categories'] as AdminTab[]).map(
           (tab) => (
@@ -71,7 +95,12 @@ export const AdminDashboardPage: React.FC = () => {
         )}
       </div>
 
-      {/* Tab Content */}
+      {usersError && (
+        <div className="mt-4">
+          <ErrorState message={usersError} />
+        </div>
+      )}
+
       <div className="mt-6">
         {activeTab === 'overview' && (
           <div className="space-y-6">
@@ -100,7 +129,7 @@ export const AdminDashboardPage: React.FC = () => {
                   <Users className="h-4 w-4 text-indigo-700" aria-hidden="true" />
                 </div>
                 <p className="mt-2 text-2xl font-bold text-indigo-700">
-                  {DEMO_USERS.length}
+                  {registeredUsers.length}
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -148,21 +177,25 @@ export const AdminDashboardPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {DEMO_USERS.map((u) => (
+                {registeredUsers.map((u) => (
                   <tr key={u.id}>
                     <td className="px-3 py-3 font-semibold text-[#0F2942]">
                       {u.fullName}
                     </td>
-                    <td className="px-3 py-3 uppercase font-semibold text-[#0D7A6F]">
+                    <td className="px-3 py-3 font-semibold uppercase text-[#0D7A6F]">
                       {u.role}
+                      {u.departmentId ? ` (${u.departmentId})` : ''}
                     </td>
                     <td className="px-3 py-3 text-slate-600">
-                      {u.mobileNumber} · {u.email}
+                      {u.mobileNumber}
+                      {u.email ? ` · ${u.email}` : ''}
                     </td>
                     <td className="px-3 py-3">{t(`languages.${u.preferredLanguage}`)}</td>
                     <td className="px-3 py-3">
-                      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
-                        {t('common.demoOnly')}
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                        {u.isMobileVerified
+                          ? t('auth.otp.verifiedBadge')
+                          : t('complaintDetail.pendingStep')}
                       </span>
                     </td>
                   </tr>
