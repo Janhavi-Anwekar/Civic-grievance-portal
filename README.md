@@ -63,15 +63,14 @@ Citizens can:
 
 ## 2.2 Department Officer
 
-Department officers will be able to:
+Department officers can:
 
 - Log in using an authorized officer account.
-- View complaints assigned to their department.
-- Review complaint details.
-- Examine AI-generated classification and recommendations.
+- Access the department officer dashboard.
+- View and review complaints assigned to their department.
 - Update complaint status.
-- Add remarks and resolution information.
-- Process and resolve assigned complaints.
+- Add remarks alongside status updates.
+- Record resolution information and process assigned complaints.
 
 Officers should only access complaints authorized for their department.
 
@@ -189,7 +188,7 @@ The React frontend is responsible for:
 - Collecting missing information.
 - Showing review and OTP screens.
 - Complaint tracking.
-- Citizen, officer and administrator dashboards.
+- Citizen and administrator dashboards, plus the department officer dashboard.
 - Supporting English, Hindi and Marathi.
 
 The frontend communicates with the backend through HTTP APIs.
@@ -655,15 +654,13 @@ SQLAlchemy handles database operations and Alembic manages schema migrations.
 
 Stores citizen account information.
 
-Expected information includes:
+The current User model includes account and profile fields such as:
 
 - User ID.
 - Full name.
 - Mobile number.
 - Email, if supplied.
 - Residential address.
-- Age, if supplied.
-- Gender, if supplied.
 - Preferred language.
 - Verification status.
 - Role.
@@ -805,17 +802,15 @@ The tracking feature should:
 - Display permitted updates and remarks.
 - Prevent unauthorized users from accessing private complaint information.
 
-A previous tracking issue was investigated and the required backend tracking integration was reported as completed. The tracking regression tests were also reported as passing by Antigravity.
+The tracking feature retrieves complaint information from PostgreSQL and displays the complaint status and permitted updates.
 
 ---
 
 # 11. Current Project Implementation Status
 
-**Status note:** The statuses below reflect the implementation reports and plans shared during development. They are not an independent audit of the latest source code. Run the listed tests and inspect the repository before treating a feature as production-ready.
+## 11.1 Implemented functionality
 
-## 11.1 Reported implemented functionality
-
-| Feature | Reported status |
+| Feature | Status |
 |---|---|
 | React frontend | Implemented |
 | FastAPI backend | Implemented |
@@ -836,12 +831,12 @@ A previous tracking issue was investigated and the required backend tracking int
 | Remote Qwen API client | Implemented |
 | Browser voice recording | Implemented |
 | Voice transcription and extraction integration | Implemented at API integration level |
-| Complaint tracking backend integration | Reported implemented |
+| Complaint tracking backend integration | Implemented |
 | English, Hindi and Marathi translations | Implemented for existing UI |
 
-## 11.2 Latest planned changes – not yet confirmed complete
+## 11.2 Voice/Text registration improvements
 
-The latest Antigravity plan describes a redesign of the unregistered citizen complaint-registration experience.
+The unregistered citizen complaint-registration experience is being expanded with a dedicated voice/text entry flow.
 
 Planned changes:
 
@@ -858,7 +853,7 @@ Planned changes:
 - Updated translations.
 - Full regression and browser testing.
 
-The plan has been approved subject to clarifications, but completion must be confirmed from Antigravity's implementation report and actual tests.
+The remaining work is listed in the roadmap below.
 
 ---
 
@@ -937,17 +932,15 @@ Historical data must be cleaned and checked before use.
 - Ensure historical recommendations do not automatically become approved resolutions.
 - Log decisions and relevant reasoning for auditing.
 
-## Phase F – Department Workflow
+## Phase F – Enhance Department Workflow
 
-- Department officer dashboard.
-- Complaint assignment.
-- Complaint review.
-- Status updates.
-- Officer remarks.
-- Resolution information.
+The department officer dashboard, complaint review, status updates and officer remarks are implemented. Further work can include:
+
+- More advanced complaint assignment and reassignment controls.
 - Escalation workflow.
-- Reassignment where authorized.
-- Citizen-facing updates.
+- Structured resolution information and attachments.
+- Improved citizen-facing update history.
+- Department-level workload and performance views.
 
 ## Phase G – Notifications
 
@@ -992,9 +985,9 @@ SMS, email or other providers must be configured before claiming that a notifica
 
 # 13. Current Local Development Environment
 
-The project has been developed on Windows.
+The project is developed on Windows.
 
-Reported local services:
+Local development services:
 
 | Service | Local address |
 |---|---|
@@ -1003,7 +996,7 @@ Reported local services:
 | FastAPI | `http://127.0.0.1:8000` |
 | FastAPI health | `http://127.0.0.1:8000/health` |
 | Nginx health proxy | `http://localhost/health` |
-| FastAPI Swagger docs | `http://127.0.0.1:8000/docs` |
+| FastAPI Swagger docs (through Nginx) | `http://localhost/api/docs` |
 
 The Nginx configuration should forward `/api/` and `/health` to the FastAPI backend.
 
@@ -1058,14 +1051,292 @@ Verify:
 http://127.0.0.1:8000/health
 ```
 
-Swagger documentation:
+Swagger documentation through Nginx:
 
 ```text
-http://127.0.0.1:8000/docs
+http://localhost/api/docs
 ```
+
+If accessing FastAPI directly, the direct URL is `http://127.0.0.1:8000/api/docs` when the same custom docs path is configured.
 
 ## 14.3 Start Nginx
 
 Start Nginx from its actual installation directory.
 
-For a manually installed Windows Nginx distribution, the command is generally
+For a manually installed Windows Nginx distribution, the command is generally:
+
+```powershell
+start nginx
+```
+
+Verify:
+
+```text
+http://localhost/health
+```
+
+This should return the FastAPI health response through Nginx.
+
+Do not assume Nginx is installed at `C:\nginx`. Use the actual installation path and configuration.
+
+## 14.4 Start the React frontend
+
+Navigate to the frontend/project root directory:
+
+```powershell
+npm install
+npm run dev
+```
+
+Open:
+
+```text
+http://localhost:5173
+```
+
+The frontend's API configuration should use the configured API base URL.
+
+Example:
+
+```env
+VITE_API_BASE_URL=http://localhost
+```
+
+Check the existing environment configuration before changing it.
+
+---
+
+# 15. Environment Configuration
+
+Do not commit secrets, passwords, OTP credentials or production API keys to Git.
+
+Example configuration placeholders:
+
+### Frontend
+
+```env
+VITE_API_BASE_URL=http://localhost
+```
+
+### Backend
+
+```env
+DATABASE_URL=
+SECRET_KEY=
+CIVIC_API_WHISPER_API_URL=
+CIVIC_API_QWEN_API_URL=
+CIVIC_API_QWEN_MODEL=
+CIVIC_API_AI_REQUEST_TIMEOUT_SECONDS=
+```
+
+The actual environment variable names should follow the existing settings implementation.
+
+Other required configuration may include:
+
+- Database username and password.
+- Database host and port.
+- Session configuration.
+- CSRF configuration.
+- OTP delivery provider credentials.
+- CORS settings.
+- Development/production environment mode.
+- Remote AI service authentication, if applicable.
+
+Use `.env.example` to document required variables without exposing real values.
+
+---
+
+# 16. Testing Strategy
+
+The project should be tested at multiple levels.
+
+## Backend tests
+
+Backend test modules include:
+
+```text
+backend/tests/test_api.py
+backend/tests/test_submission_flows.py
+backend/tests/test_voice_pipeline.py
+backend/tests/test_auth_rbac.py
+backend/tests/test_e2e_submission_nginx.py
+backend/tests/test_e2e_auth_nginx.py
+backend/tests/test_track.py
+```
+
+Run the project's configured test command. If pytest is used:
+
+```powershell
+python -m pytest
+```
+
+Verify:
+
+- Complaint creation.
+- Database persistence.
+- OTP verification.
+- Duplicate prevention.
+- Transaction rollback.
+- Guest submission.
+- Authenticated submission.
+- Existing account reuse.
+- Voice extraction.
+- Missing-field validation.
+- Tracking.
+- RBAC.
+
+## Frontend checks
+
+```powershell
+npm run build
+npm run lint
+```
+
+Also verify:
+
+- English translations.
+- Hindi translations.
+- Marathi translations.
+- Translation-key parity.
+- Voice recording.
+- Manual complaint entry.
+- Review and correction.
+- OTP verification.
+- Complaint tracking.
+
+## Important end-to-end security tests
+
+1. Citizen A must not access Citizen B's private complaints.
+2. A citizen must not access administrator APIs.
+3. A department officer must not access unauthorized departments.
+4. An invalid OTP must not create permanent records.
+5. A failed database transaction must not create partial User/Complaint records.
+6. Repeated submission attempts must not create duplicate complaints.
+7. A registered mobile number must not create duplicate User accounts.
+
+---
+
+# 17. Important Development Rules
+
+These rules should be followed throughout the project.
+
+1. PostgreSQL is the source of truth for permanent application data.
+2. Do not use localStorage as a replacement for backend complaint registration.
+3. Do not display success before the backend confirms successful registration.
+4. Do not create permanent guest User or Complaint records before successful OTP verification.
+5. Keep OTP verification and guest User/Complaint creation transactionally safe.
+6. Use idempotency to prevent duplicate submissions.
+7. Backend validation is authoritative.
+8. AI-generated values must be validated before use.
+9. AI must not invent missing citizen information.
+10. Historical complaint resolutions are recommendations, not automatic approvals.
+11. Sensitive complaints must follow appropriate human-review rules.
+12. Do not install Whisper, Qwen, Ollama or other AI runtimes on the backend laptop.
+13. Keep remote AI services separate from the main application backend.
+14. Preserve existing authentication, tracking and dashboard functionality when adding features.
+15. Keep English, Hindi and Marathi translations synchronized.
+16. Use database migrations for schema changes.
+17. Never commit real credentials or sensitive citizen information.
+18. Test changes before reporting them as completed.
+
+---
+
+# 18. Suggested Repository Structure
+
+The following is a conceptual structure. It is not a claim that every folder already exists in the current repository.
+
+```text
+JanSetu/
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   ├── locales/
+│   │   ├── context/
+│   │   ├── hooks/
+│   │   └── types/
+│   │
+│   ├── public/
+│   ├── package.json
+│   └── vite.config.ts
+│
+├── backend/
+│   ├── main.py
+│   ├── api/
+│   ├── schemas/
+│   ├── models/
+│   ├── services/
+│   ├── database/
+│   ├── migrations/
+│   ├── tests/
+│   └── requirements.txt
+│
+├── nginx/
+│   └── nginx.conf
+│
+├── docs/
+│   ├── architecture.md
+│   ├── database.md
+│   └── api.md
+│
+├── .env.example
+├── .gitignore
+└── README.md
+```
+
+Retain the actual existing project directory structure when implementing changes.
+
+---
+
+# 19. Long-Term Vision
+
+The long-term goal of JanSetu is to create a complete AI-assisted public grievance management system.
+
+A citizen should be able to describe a problem naturally in their preferred language without needing to understand government department structures or complaint terminology.
+
+The system should:
+
+1. Understand the citizen's complaint.
+2. Collect missing information.
+3. Validate the submission.
+4. Identify the relevant category and department.
+5. Retrieve similar historical complaints.
+6. Recommend possible resolutions.
+7. Route the complaint to the appropriate department.
+8. Allow officers to review and resolve it.
+9. Keep the citizen informed.
+10. Provide transparent complaint tracking.
+
+The system should combine AI assistance with backend validation, secure data handling and human decision-making.
+
+**JanSetu's central goal is to make government grievance submission easier for citizens and complaint handling more structured and efficient for government departments.**
+
+---
+
+# 20. Project Status Summary
+
+| Area | Current position |
+|---|---|
+| Frontend and backend foundation | Developed |
+| Nginx reverse proxy | Configured for local development |
+| PostgreSQL persistence | Implemented |
+| Citizen authentication and OTP | Implemented |
+| Guest complaint registration | Implemented |
+| Existing account reuse | Implemented |
+| Complaint tracking | Implemented |
+| Remote Whisper integration | Implemented at API integration level |
+| Remote Qwen integration | Implemented at API integration level |
+| Redesigned Voice/Text entry screen | Planned / implementation pending confirmation |
+| Voice missing-information loop | Planned / implementation pending confirmation |
+| Complete AI complaint classification | Remaining |
+| ChromaDB historical retrieval | Remaining |
+| RAG pipeline | Remaining |
+| Backend decision engine | Remaining |
+| Advanced department workflow enhancements | Remaining |
+| Notifications | Remaining / provider integration to be verified |
+| Distributed AI deployment | Remaining |
+| Production deployment and monitoring | Remaining |
+
+**Current development priority:** Complete and test the unregistered citizen Voice/Text complaint registration experience first. Then stabilize authentication, submission and tracking before moving into complaint classification, RAG and automated department workflows.

@@ -21,6 +21,10 @@ backend/*.pyc
 nginx/logs
 nginx/temp
 
+venv/
+.venv/
+backend/venv/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
