@@ -48,6 +48,15 @@ class ExtractedComplaintFields(BaseModel):
     preferredDepartmentId: Optional[str] = None
 
 
+class VoiceUploadResponse(BaseModel):
+    success: bool = True
+    filename: str
+    contentType: str
+    sizeBytes: int
+    language: LanguageCode
+    message: str
+
+
 class VoiceTranscribeResponse(BaseModel):
     transcript: str
     detectedLanguage: LanguageCode

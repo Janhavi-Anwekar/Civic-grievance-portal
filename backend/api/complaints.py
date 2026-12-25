@@ -110,14 +110,9 @@ def track_complaint_public(
     Publicly accessible tracking endpoint (no login required).
     Registered before /{complaint_id} so '/track' is never matched as a complaint_id.
     Requires both complaintId and the linked citizen's mobileNumber to match.
+    Uses the verified peer IP resolved by ProxyHeadersMiddleware from trusted proxies only.
     """
-    forwarded_for = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    real_ip = request.headers.get("X-Real-IP", "").strip()
-    client_ip = (
-        forwarded_for
-        or real_ip
-        or (request.client.host if request.client else "unknown")
-    )
+    client_ip = request.client.host if request.client else "unknown"
     return complaint_service.track_complaint_public(
         db, settings, payload, client_ip=client_ip
     )

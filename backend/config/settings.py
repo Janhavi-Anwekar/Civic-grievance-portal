@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         "http://localhost",
         "http://127.0.0.1",
     ]
+    trusted_proxy_ips: List[str] = ["127.0.0.1", "::1"]
 
     # PostgreSQL configuration (loaded from environment / backend/.env; never hardcoded)
     database_url: Optional[str] = None

@@ -9,10 +9,27 @@ from schemas.voice import (
     VoiceExtractRequest,
     VoiceExtractResponse,
     VoiceTranscribeResponse,
+    VoiceUploadResponse,
 )
 from services import qwen_service, whisper_service
 
 router = APIRouter(prefix="/voice", tags=["Voice & Remote AI Intake"])
+
+
+@router.post("/upload", response_model=VoiceUploadResponse)
+async def upload_voice_complaint_audio(
+    file: UploadFile = File(...),
+    language: LanguageCode = Form("en"),
+) -> VoiceUploadResponse:
+    """
+    Receive a recorded audio file via multipart/form-data, validate type,
+    streaming size (<= 10 MB), and audio magic bytes in temporary storage,
+    and clean up immediately without persisting to PostgreSQL or calling AI.
+    """
+    return await whisper_service.receive_voice_upload(
+        audio_file=file,
+        language=language,
+    )
 
 
 @router.post("/transcribe", response_model=VoiceTranscribeResponse)

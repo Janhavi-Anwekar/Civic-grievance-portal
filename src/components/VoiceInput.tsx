@@ -53,7 +53,8 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
   const [transcript, setTranscript] = useState(initialTranscript);
   const [applied, setApplied] = useState(false);
   const [extractedApplied, setExtractedApplied] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadConfirmation, setUploadConfirmation] = useState('');
   const [isExtracting, setIsExtracting] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState('');
 
@@ -99,6 +100,7 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
 
   const handleStart = async () => {
     setVoiceNotice('');
+    setUploadConfirmation('');
     setApplied(false);
     setExtractedApplied(false);
 
@@ -143,24 +145,33 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
 
         if (blob.size === 0) return;
 
-        setIsTranscribing(true);
+        const mime = recorder.mimeType || blob.type || 'audio/webm';
+        const ext = mime.includes('ogg')
+          ? 'ogg'
+          : mime.includes('mp4')
+            ? 'mp4'
+            : 'webm';
+        const audioFile = new File([blob], `complaint-${Date.now()}.${ext}`, {
+          type: mime,
+        });
+
+        setIsUploading(true);
         setVoiceNotice('');
+        setUploadConfirmation('');
         try {
-          const result = await voiceService.transcribeVoiceAudio(blob, voiceLang);
-          setTranscript(result.transcript);
-          setVoiceLang(result.detectedLanguage);
+          const uploaded = await voiceService.uploadVoiceAudio(audioFile, voiceLang);
+          const kb = Math.max(1, Math.round(uploaded.sizeBytes / 1024));
+          setUploadConfirmation(
+            `${t('voice.uploadSuccess')} (${uploaded.filename}, ${kb} KB)`
+          );
         } catch (err) {
           if (err instanceof VoiceApiError) {
-            setVoiceNotice(
-              err.status === 503 || err.isNetworkError
-                ? `${t('voice.aiUnavailable')} (${err.message})`
-                : err.message
-            );
+            setVoiceNotice(`${t('voice.uploadFailed')}: ${err.message}`);
           } else {
-            setVoiceNotice(t('voice.aiUnavailable'));
+            setVoiceNotice(t('voice.uploadFailed'));
           }
         } finally {
-          setIsTranscribing(false);
+          setIsUploading(false);
         }
       };
 
@@ -198,6 +209,7 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
     setTranscript('');
     setApplied(false);
     setExtractedApplied(false);
+    setUploadConfirmation('');
     setVoiceNotice('');
   };
 
@@ -281,7 +293,7 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
         {!isRecording ? (
           <button
             type="button"
-            disabled={isTranscribing}
+            disabled={isUploading}
             onClick={handleStart}
             className="inline-flex items-center gap-2 rounded-lg bg-[#0D7A6F] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095c54] disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -309,10 +321,10 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
           </div>
         )}
 
-        {isTranscribing && (
+        {isUploading && (
           <div className="flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            <span>{t('voice.transcribing')}</span>
+            <span>{t('voice.uploading')}</span>
           </div>
         )}
 
@@ -335,6 +347,13 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
             {t('voice.audioPreview')} ({formatDuration(seconds)})
           </p>
           <audio controls src={audioUrl} className="w-full h-9" />
+        </div>
+      )}
+
+      {uploadConfirmation && !isRecording && (
+        <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+          <Check className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+          <span>{uploadConfirmation}</span>
         </div>
       )}
 

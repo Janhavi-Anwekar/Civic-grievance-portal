@@ -3,6 +3,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from api.admin import router as admin_router
 from api.auth import router as auth_router
 from api.complaints import router as complaints_router
@@ -27,6 +28,11 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Accept", "X-CSRF-Token"],
+)
+# Trust X-Forwarded-For only from the explicitly configured local Nginx proxy IP(s).
+app.add_middleware(
+    ProxyHeadersMiddleware,
+    trusted_hosts=settings.trusted_proxy_ips,
 )
 
 

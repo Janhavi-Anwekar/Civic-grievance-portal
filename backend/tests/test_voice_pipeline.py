@@ -305,6 +305,88 @@ def run_voice_pipeline_tests() -> None:
     app.dependency_overrides.clear()
 
 
+def run_voice_upload_tests() -> None:
+    import tempfile
+
+    client = TestClient(app)
+    tmp_root = Path(tempfile.gettempdir())
+
+    def _leftover_voice_temps() -> list[Path]:
+        return list(tmp_root.glob("jansetu_voice_*"))
+
+    before_temps = set(_leftover_voice_temps())
+
+    # 1. Valid WebM (with ;codecs=opus MIME parameter) and WAV uploads succeed
+    webm_bytes = b"\x1a\x45\xdf\xa3" + b"\x00" * 128
+    r_webm = client.post(
+        "/api/voice/upload",
+        files={"file": ("complaint.webm", webm_bytes, "audio/webm;codecs=opus")},
+        data={"language": "mr"},
+    )
+    assert r_webm.status_code == 200, r_webm.text
+    d_webm = r_webm.json()
+    assert d_webm["success"] is True
+    assert d_webm["filename"] == "complaint.webm"
+    assert d_webm["contentType"] == "audio/webm"
+    assert d_webm["sizeBytes"] == len(webm_bytes)
+    assert d_webm["language"] == "mr"
+
+    wav_bytes = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
+    r_wav = client.post(
+        "/api/voice/upload",
+        files={"file": ("sample.wav", wav_bytes, "audio/wav")},
+        data={"language": "hi"},
+    )
+    assert r_wav.status_code == 200, r_wav.text
+    assert r_wav.json()["sizeBytes"] == len(wav_bytes)
+    assert set(_leftover_voice_temps()) == before_temps
+    print("PASS UPLOAD 1: Valid WebM/WAV audio uploads succeeded with zero temp files left")
+
+    # 2. Invalid extension and invalid MIME rejected (415)
+    r_bad_ext = client.post(
+        "/api/voice/upload",
+        files={"file": ("notes.txt", b"hello", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert r_bad_ext.status_code == 415
+
+    r_bad_mime = client.post(
+        "/api/voice/upload",
+        files={"file": ("complaint.webm", webm_bytes, "text/plain")},
+        data={"language": "en"},
+    )
+    assert r_bad_mime.status_code == 415
+
+    # 3. Spoofed audio content (invalid magic bytes) rejected (422)
+    r_spoof = client.post(
+        "/api/voice/upload",
+        files={"file": ("evil.webm", b"<html><script>alert(1)</script></html>", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert r_spoof.status_code == 422
+
+    # 4. Empty upload rejected (422)
+    r_empty = client.post(
+        "/api/voice/upload",
+        files={"file": ("empty.webm", b"", "audio/webm")},
+        data={"language": "en"},
+    )
+    assert r_empty.status_code == 422
+
+    # 5. Oversized upload (> 10 MB) rejected during streaming (413)
+    oversized = b"\x1a\x45\xdf\xa3" + (b"\x00" * (10 * 1024 * 1024 + 1024))
+    r_big = client.post(
+        "/api/voice/upload",
+        files={"file": ("huge.webm", oversized, "audio/webm")},
+        data={"language": "en"},
+    )
+    assert r_big.status_code == 413
+
+    assert set(_leftover_voice_temps()) == before_temps
+    print("PASS UPLOAD 2: Invalid type/content/empty/oversized rejected & zero temp files left")
+
+
 if __name__ == "__main__":
     run_voice_pipeline_tests()
-    print("ALL VOICE REMOTE-AI PIPELINE TESTS PASSED")
+    run_voice_upload_tests()
+    print("ALL VOICE REMOTE-AI & UPLOAD PIPELINE TESTS PASSED")

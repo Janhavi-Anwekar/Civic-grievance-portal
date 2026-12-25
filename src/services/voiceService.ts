@@ -3,6 +3,15 @@ import { ApiError, apiFetch } from './apiClient';
 
 export { ApiError as VoiceApiError };
 
+export interface VoiceUploadResult {
+  success: boolean;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  language: LanguageCode;
+  message: string;
+}
+
 export interface VoiceTranscribeResult {
   transcript: string;
   detectedLanguage: LanguageCode;
@@ -51,6 +60,32 @@ export interface VoiceExtractResult {
 }
 
 export const voiceService = {
+  async uploadVoiceAudio(
+    audioFile: File | Blob,
+    language: LanguageCode
+  ): Promise<VoiceUploadResult> {
+    const formData = new FormData();
+    const mime = audioFile.type || 'audio/webm';
+    const ext = mime.includes('ogg')
+      ? 'ogg'
+      : mime.includes('mp4')
+        ? 'mp4'
+        : mime.includes('wav')
+          ? 'wav'
+          : 'webm';
+    const fileObj =
+      audioFile instanceof File
+        ? audioFile
+        : new File([audioFile], `complaint.${ext}`, { type: mime });
+    formData.append('file', fileObj, fileObj.name);
+    formData.append('language', language);
+
+    return apiFetch<VoiceUploadResult>('/api/voice/upload', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
   async transcribeVoiceAudio(
     audioBlob: Blob,
     language: LanguageCode
