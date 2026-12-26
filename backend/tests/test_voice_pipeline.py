@@ -135,7 +135,6 @@ def run_voice_pipeline_tests() -> None:
     assert set(init_data["missingFields"]) == {
         "mobileNumber",
         "residentialAddress",
-        "subcategory",
         "area",
     }
     print("PASS 2A: Initial unregistered voice extraction validated & flagged missing mandatory fields")
@@ -175,7 +174,7 @@ def run_voice_pipeline_tests() -> None:
         r_ext_followup = client.post(
             "/api/voice/extract",
             json={
-                "transcript": "My mobile is 9876543210, I live at Plot 14 Vazirabad Road, area Vazirabad, subcategory Pipeline Leakage.",
+                "transcript": "My mobile is 9876543210, I live at Plot 14 Vazirabad Road, area Vazirabad.",
                 "spokenLanguage": "en",
                 "existingCitizen": init_data["citizenFields"],
                 "existingComplaint": init_data["complaintFields"],
@@ -193,7 +192,8 @@ def run_voice_pipeline_tests() -> None:
     # Newly extracted missing fields populated & normalized!
     assert f_data["citizenFields"]["mobileNumber"] == "9876543210"
     assert f_data["citizenFields"]["residentialAddress"] == "Plot 14, Vazirabad Road, Nanded"
-    assert f_data["complaintFields"]["subcategory"] == "Pipeline Leakage"
+    assert f_data["complaintFields"]["category"] == "Water Supply"
+    assert f_data["complaintFields"]["subcategory"] is None
     assert f_data["complaintFields"]["area"] == "Vazirabad"
     print("PASS 2B: Follow-up extraction preserved existing valid fields & validated without optional email")
 

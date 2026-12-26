@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -129,15 +129,21 @@ def test_validation_and_persistence_mocked() -> None:
     p_email["citizenSnapshot"]["email"] = "not-an-email"
     assert client.post("/api/complaints/guest/initiate", json=p_email).status_code == 422
 
-    # Missing category/subcategory on guest initiate -> 422
-    p_no_cat = valid_payload()
-    p_no_cat["idempotencyKey"] = "idem-test-123456"
-    assert client.post("/api/complaints/guest/initiate", json=p_no_cat).status_code == 422
-
-    p_no_sub = valid_payload()
-    p_no_sub["idempotencyKey"] = "idem-test-123456"
-    p_no_sub["category"] = "Water Supply"
-    assert client.post("/api/complaints/guest/initiate", json=p_no_sub).status_code == 422
+    # Validate guest input without sending OTPs or writing pending submissions.
+    with patch("api.complaints.complaint_service.initiate_guest_complaint_submission") as initiate:
+        initiate.return_value = {
+            "submissionToken": "test", "expiresInSeconds": 300,
+            "resendCooldownSeconds": 60, "deliveryMode": "dev_local_file", "message": "OK",
+        }
+        for fields in ({}, {"category": "Water Supply"}, {"subcategory": "Pipeline Leakage"},
+                       {"category": "Water Supply", "subcategory": "Pipeline Leakage"},
+                       {"category": None, "subcategory": None}):
+            payload = {**valid_payload(), "idempotencyKey": "idem-test-123456", **fields}
+            response = client.post("/api/complaints/guest/initiate", json=payload)
+            assert response.status_code == 200, response.text
+            submitted = initiate.call_args.args[2]
+            assert submitted.category == fields.get("category")
+            assert submitted.subcategory == fields.get("subcategory")
 
     # Empty description
     p_empty = valid_payload()

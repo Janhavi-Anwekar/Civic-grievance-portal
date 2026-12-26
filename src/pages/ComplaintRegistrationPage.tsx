@@ -200,13 +200,11 @@ export const ComplaintRegistrationPage: React.FC = () => {
         nextErrors.residentialAddress = t('complaintForm.validation.addressRequired');
         missingKeys.push('residentialAddress');
       }
-      if (category.trim().length < 2) {
-        nextErrors.category = t('complaintForm.validation.categoryRequired');
-        missingKeys.push('category');
+      if (category.trim() && category.trim().length < 2) {
+        nextErrors.category = t('complaintForm.validation.categoryTooShort');
       }
-      if (subcategory.trim().length < 2) {
-        nextErrors.subcategory = t('complaintForm.validation.subcategoryRequired');
-        missingKeys.push('subcategory');
+      if (subcategory.trim() && subcategory.trim().length < 2) {
+        nextErrors.subcategory = t('complaintForm.validation.subcategoryTooShort');
       }
     }
     if (description.trim().length < 15) {
@@ -823,7 +821,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 </p>
                 <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-700">
                   <li>{t('complaintForm.checklistItems.description')}</li>
-                  <li>{t('complaintForm.checklistItems.category')} &amp; {t('complaintForm.checklistItems.subcategory')}</li>
                   <li>{t('complaintForm.checklistItems.locationAddress')}</li>
                   <li>{t('complaintForm.checklistItems.city')} &amp; {t('complaintForm.checklistItems.area')}</li>
                   <li>{t('complaintForm.checklistItems.durationOfProblem')}</li>
@@ -832,6 +829,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   {t('complaintForm.checklistOptional')}
                 </p>
                 <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-600">
+                  <li>{t('complaintForm.checklistItems.category')} &amp; {t('complaintForm.checklistItems.subcategory')}</li>
                   <li>{t('complaintForm.checklistItems.wardNumber')}</li>
                   <li>{t('complaintForm.checklistItems.affectedCount')}</li>
                   <li>{t('complaintForm.checklistItems.preferredDepartment')}</li>
@@ -988,38 +986,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                             />
                             {errors.residentialAddress && (
                               <p className="mt-1 text-xs text-rose-600">{errors.residentialAddress}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('category') && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.category')} *
-                            </label>
-                            <input
-                              type="text"
-                              value={category}
-                              onChange={(e) => setCategory(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.category && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.category}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('subcategory') && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.subcategory')} *
-                            </label>
-                            <input
-                              type="text"
-                              value={subcategory}
-                              onChange={(e) => setSubcategory(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.subcategory && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.subcategory}</p>
                             )}
                           </div>
                         )}
@@ -1613,11 +1579,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 <div>
                   <label htmlFor="cf-category" className="block text-xs font-semibold text-slate-700">
                     {t('complaintForm.category')}{' '}
-                    {user ? (
-                      <span className="font-normal text-slate-400">({t('common.optional')})</span>
-                    ) : (
-                      '*'
-                    )}
+                    <span className="font-normal text-slate-400">({t('common.optional')})</span>
                   </label>
                   <input
                     id="cf-category"
@@ -1641,11 +1603,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 <div>
                   <label htmlFor="cf-subcategory" className="block text-xs font-semibold text-slate-700">
                     {t('complaintForm.subcategory')}{' '}
-                    {user ? (
-                      <span className="font-normal text-slate-400">({t('common.optional')})</span>
-                    ) : (
-                      '*'
-                    )}
+                    <span className="font-normal text-slate-400">({t('common.optional')})</span>
                   </label>
                   <input
                     id="cf-subcategory"
@@ -2102,7 +2060,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.category')} {!user && '*'}
+                      {t('complaintForm.category')} ({t('common.optional')})
                     </label>
                     <input
                       type="text"
@@ -2116,7 +2074,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.subcategory')} {!user && '*'}
+                      {t('complaintForm.subcategory')} ({t('common.optional')})
                     </label>
                     <input
                       type="text"

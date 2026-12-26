@@ -172,6 +172,8 @@ def run_submission_flow_tests() -> None:
             "/api/complaints/guest/initiate",
             json={
                 **_complaint_fields("Flow B Guest Complaint", idem_b),
+                "category": None,
+                "subcategory": None,
                 "citizenSnapshot": {
                     "fullName": "Rohan Jadhav",
                     "mobileNumber": mob_b,

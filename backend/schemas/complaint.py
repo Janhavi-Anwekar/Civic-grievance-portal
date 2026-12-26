@@ -113,17 +113,9 @@ class ComplaintSubmissionRequest(BaseModel):
 
 class GuestComplaintInitiateRequest(ComplaintSubmissionRequest):
     citizenSnapshot: CitizenSnapshotIn
-    category: str = Field(..., min_length=2, max_length=120)
-    subcategory: str = Field(..., min_length=2, max_length=120)
+    category: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    subcategory: Optional[str] = Field(default=None, min_length=2, max_length=120)
     idempotencyKey: str = Field(..., min_length=8, max_length=64)
-
-    @field_validator("category", "subcategory")
-    @classmethod
-    def ensure_mandatory_classification(cls, value: str) -> str:
-        cleaned = value.strip()
-        if len(cleaned) < 2:
-            raise ValueError("Category and subcategory must be at least 2 characters.")
-        return cleaned
 
 
 class GuestComplaintInitiateResponse(BaseModel):

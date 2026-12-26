@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import List, Literal, Optional
 from urllib.parse import quote_plus
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -64,6 +65,11 @@ class Settings(BaseSettings):
     qwen_api_key: Optional[str] = None
     qwen_model: str = "qwen3.5:4b"
     ai_request_timeout_seconds: int = 45
+
+    ai_base_url: Optional[str] = None
+    ai_api_key: Optional[SecretStr] = None
+    ai_connect_timeout_seconds: float = Field(default=10, gt=0)
+    ai_read_timeout_seconds: float = Field(default=150, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=".env",

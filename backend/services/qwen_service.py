@@ -43,7 +43,8 @@ COMPLAINT_FIELD_KEYS = {
 
 SYSTEM_PROMPT = """You extract structured civic grievance data from a citizen's transcript.
 Return ONLY a strict JSON object with two keys: "citizen" and "complaint".
-Never invent, guess, or fabricate missing values. If a field is not explicitly stated or is unclear, set it to null.
+Preserve explicitly stated values. For category and subcategory only, infer each missing value from the problem description when clear and consistent with any stated classification. Otherwise return null.
+For every other field, never infer or guess. Return null if not explicitly stated or unclear.
 When targetFields are specified, extract values ONLY for those requested fields and set every other field to null.
 
 Required JSON schema:
@@ -524,11 +525,6 @@ def validate_and_normalize_extraction(
 
     if len(base_comp.description or "") < 15:
         missing_fields.append("description")
-    if not is_authenticated:
-        if not base_comp.category:
-            missing_fields.append("category")
-        if not base_comp.subcategory:
-            missing_fields.append("subcategory")
     if not base_comp.locationAddress:
         missing_fields.append("locationAddress")
     if not base_comp.city:
@@ -540,7 +536,7 @@ def validate_and_normalize_extraction(
 
     blocking_unclear = set(unclear_fields) & (
         {"fullName", "mobileNumber", "residentialAddress"}
-        | {"description", "category", "subcategory", "locationAddress", "city", "area", "durationOfProblem"}
+        | {"description", "locationAddress", "city", "area", "durationOfProblem"}
     )
     is_valid = len(missing_fields) == 0 and len(blocking_unclear) == 0
 
