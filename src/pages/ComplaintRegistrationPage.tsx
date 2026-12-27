@@ -45,7 +45,6 @@ interface NavigationPrefillState {
 }
 
 export const ComplaintRegistrationPage: React.FC = () => {
-  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -85,9 +84,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
   const [email, setEmail] = useState(user?.email ?? '');
   const [age, setAge] = useState(user?.age ? String(user.age) : '');
   const [gender, setGender] = useState<GenderOption>(user?.gender ?? 'prefer_not_to_say');
-  const [residentialAddress, setResidentialAddress] = useState(
-    user?.residentialAddress ?? ''
-  );
   const [preferredLanguage, setPreferredLanguage] = useState<LanguageCode>(
     user?.preferredLanguage ?? language
   );
@@ -97,6 +93,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
     navState?.prefillInputMethod ?? 'text'
   );
   const [inputLanguage, setInputLanguage] = useState<LanguageCode>(language);
+  const { t } = useTranslation(undefined, { lng: step === 'review' ? inputLanguage : language });
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [subcategory, setSubcategory] = useState('');
@@ -109,9 +106,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
       : ''
   );
   const [complaintLocation, setComplaintLocation] = useState('');
-  const [city, setCity] = useState('');
-  const [area, setArea] = useState('');
-  const [wardNumber, setWardNumber] = useState('');
   const [durationOfProblem, setDurationOfProblem] = useState('');
   const [affectedCount, setAffectedCount] = useState('');
   const [preferredDepartmentId, setPreferredDepartmentId] = useState(
@@ -131,7 +125,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
       setEmail(user.email || '');
       setAge(user.age ? String(user.age) : '');
       setGender(user.gender ?? 'prefer_not_to_say');
-      setResidentialAddress(user.residentialAddress || '');
       setPreferredLanguage(user.preferredLanguage);
       setStep((prev) => (prev === 'choose' || prev === 'voice' ? 'form' : prev));
     }
@@ -196,10 +189,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
       if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
         nextErrors.email = t('complaintForm.validation.emailInvalid');
       }
-      if (residentialAddress.trim().length < 5) {
-        nextErrors.residentialAddress = t('complaintForm.validation.addressRequired');
-        missingKeys.push('residentialAddress');
-      }
       if (category.trim() && category.trim().length < 2) {
         nextErrors.category = t('complaintForm.validation.categoryTooShort');
       }
@@ -214,14 +203,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
     if (complaintLocation.trim().length < 3) {
       nextErrors.complaintLocation = t('complaintForm.validation.locationRequired');
       missingKeys.push('locationAddress');
-    }
-    if (city.trim().length < 2) {
-      nextErrors.city = t('complaintForm.validation.cityRequired');
-      missingKeys.push('city');
-    }
-    if (area.trim().length < 2) {
-      nextErrors.area = t('complaintForm.validation.areaRequired');
-      missingKeys.push('area');
     }
     if (!durationOfProblem.trim()) {
       nextErrors.durationOfProblem = t('complaintForm.validation.durationRequired');
@@ -252,6 +233,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
     targetFields?: string[],
     overwriteFields?: string[]
   ) => ({
+    previousText: voiceExtractedOnce ? voiceTranscript : undefined,
     existingCitizen: user
       ? undefined
       : {
@@ -260,7 +242,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
           email: email.trim() || null,
           age: age ? Number(age) : null,
           gender,
-          residentialAddress: residentialAddress.trim() || null,
         },
     existingComplaint: {
       title: title.trim() || null,
@@ -268,9 +249,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
       category: category.trim() || null,
       subcategory: subcategory.trim() || null,
       locationAddress: complaintLocation.trim() || null,
-      city: city.trim() || null,
-      area: area.trim() || null,
-      wardNumber: wardNumber.trim() || null,
       durationOfProblem: durationOfProblem.trim() || null,
       affectedCount: affectedCount ? Number(affectedCount) : null,
       preferredDepartmentId: preferredDepartmentId || null,
@@ -297,7 +275,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
           email: email.trim() || undefined,
           age: age ? Number(age) : undefined,
           gender,
-          residentialAddress: residentialAddress.trim(),
           preferredLanguage,
         },
     title: title.trim() || undefined,
@@ -307,9 +284,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
     inputLanguage,
     location: {
       address: complaintLocation.trim(),
-      city: city.trim(),
-      area: area.trim(),
-      wardNumber: wardNumber.trim() || undefined,
     },
     durationOfProblem: durationOfProblem.trim(),
     affectedCount: affectedCount ? Number(affectedCount) : undefined,
@@ -423,9 +397,9 @@ export const ComplaintRegistrationPage: React.FC = () => {
     voiceLang: LanguageCode
   ) => {
     setVoiceTranscript((prev) =>
-      prev && voiceExtractedOnce ? `${prev}\n${transcriptText}` : transcriptText
+      prev && voiceExtractedOnce && prev !== transcriptText ? `${prev}\n${transcriptText}` : transcriptText
     );
-    setInputLanguage(voiceLang);
+    if (!voiceExtractedOnce) setInputLanguage(voiceLang);
 
     const { citizenFields, complaintFields, missingFields, validationErrors } = extracted;
 
@@ -439,9 +413,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
       if (citizenFields.gender) {
         setGender(citizenFields.gender as GenderOption);
       }
-      if (citizenFields.residentialAddress) {
-        setResidentialAddress(citizenFields.residentialAddress);
-      }
     }
 
     if (complaintFields.title) setTitle(complaintFields.title);
@@ -451,9 +422,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
     if (complaintFields.locationAddress) {
       setComplaintLocation(complaintFields.locationAddress);
     }
-    if (complaintFields.city) setCity(complaintFields.city);
-    if (complaintFields.area) setArea(complaintFields.area);
-    if (complaintFields.wardNumber) setWardNumber(complaintFields.wardNumber);
     if (complaintFields.durationOfProblem) {
       setDurationOfProblem(complaintFields.durationOfProblem);
     }
@@ -469,14 +437,15 @@ export const ComplaintRegistrationPage: React.FC = () => {
     setVoiceExtractedOnce(true);
     setCorrectionFields([]);
     setErrors({});
+    if (!user && step === 'voice') {
+      setSubmitError('');
+      setInputMethod('voice');
+      setStep('form');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     if (missingFields.length === 0) {
       setShowFollowupVoice(false);
       setShowDirectFill(false);
-      if (!user && extracted.validated) {
-        setSubmitError('');
-        setStep('review');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }
     }
   };
 
@@ -486,7 +455,12 @@ export const ComplaintRegistrationPage: React.FC = () => {
     );
   };
 
-  const isFieldFlagged = (field: string) => missingVoiceFields.includes(field);
+  const fieldBorder = (field: string) => {
+    if (voiceExtractedOnce && inputMethod === 'voice') {
+      return liveMissingFields.includes(field) ? 'border-rose-500 bg-rose-50/40' : 'border-slate-300';
+    }
+    return missingVoiceFields.includes(field) ? 'border-amber-400 bg-amber-50/40' : 'border-slate-300';
+  };
 
   const resetFormForNew = () => {
     setTitle('');
@@ -495,9 +469,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
     setDescription('');
     setVoiceTranscript('');
     setComplaintLocation('');
-    setCity('');
-    setArea('');
-    setWardNumber('');
     setDurationOfProblem('');
     setAffectedCount('');
     setAttachments([]);
@@ -519,6 +490,9 @@ export const ComplaintRegistrationPage: React.FC = () => {
     setSubmittedRecord(null);
     setStep(user ? 'form' : 'choose');
   };
+
+  const reviewClassification = (value: string) =>
+    t('complaintForm.classifications.' + value.trim().toLowerCase(), { defaultValue: value });
 
   const selectedDepartmentObj = preferredDepartmentId
     ? DEPARTMENTS.find((d) => d.id === preferredDepartmentId)
@@ -800,7 +774,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-700">
                   <li>{t('complaintForm.checklistItems.fullName')}</li>
                   <li>{t('complaintForm.checklistItems.mobileNumber')}</li>
-                  <li>{t('complaintForm.checklistItems.residentialAddress')}</li>
                 </ul>
                 <p className="mt-2.5 text-[11px] font-bold text-slate-500">
                   {t('complaintForm.checklistOptional')}
@@ -822,7 +795,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-700">
                   <li>{t('complaintForm.checklistItems.description')}</li>
                   <li>{t('complaintForm.checklistItems.locationAddress')}</li>
-                  <li>{t('complaintForm.checklistItems.city')} &amp; {t('complaintForm.checklistItems.area')}</li>
                   <li>{t('complaintForm.checklistItems.durationOfProblem')}</li>
                 </ul>
                 <p className="mt-2.5 text-[11px] font-bold text-slate-500">
@@ -830,7 +802,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 </p>
                 <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-600">
                   <li>{t('complaintForm.checklistItems.category')} &amp; {t('complaintForm.checklistItems.subcategory')}</li>
-                  <li>{t('complaintForm.checklistItems.wardNumber')}</li>
                   <li>{t('complaintForm.checklistItems.affectedCount')}</li>
                   <li>{t('complaintForm.checklistItems.preferredDepartment')}</li>
                 </ul>
@@ -847,7 +818,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
               extractionContext={
                 voiceExtractedOnce
                   ? buildCurrentVoiceContext(liveMissingFields, undefined)
-                  : undefined
+                  : buildCurrentVoiceContext()
               }
               onApplyTranscript={(transcriptText, voiceLang) => {
                 setVoiceTranscript(transcriptText);
@@ -973,22 +944,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                             )}
                           </div>
                         )}
-                        {liveMissingFields.includes('residentialAddress') && (
-                          <div className="sm:col-span-2">
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.residentialAddress')} *
-                            </label>
-                            <input
-                              type="text"
-                              value={residentialAddress}
-                              onChange={(e) => setResidentialAddress(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.residentialAddress && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.residentialAddress}</p>
-                            )}
-                          </div>
-                        )}
                         {liveMissingFields.includes('description') && (
                           <div className="sm:col-span-2">
                             <label className="block text-xs font-semibold text-slate-700">
@@ -1012,44 +967,13 @@ export const ComplaintRegistrationPage: React.FC = () => {
                             </label>
                             <input
                               type="text"
+                              maxLength={200}
                               value={complaintLocation}
                               onChange={(e) => setComplaintLocation(e.target.value)}
                               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                             />
                             {errors.complaintLocation && (
                               <p className="mt-1 text-xs text-rose-600">{errors.complaintLocation}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('city') && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.city')} *
-                            </label>
-                            <input
-                              type="text"
-                              value={city}
-                              onChange={(e) => setCity(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.city && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.city}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('area') && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.area')} *
-                            </label>
-                            <input
-                              type="text"
-                              value={area}
-                              onChange={(e) => setArea(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.area && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.area}</p>
                             )}
                           </div>
                         )}
@@ -1133,10 +1057,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <dd className="font-semibold text-slate-900">{user.mobileNumber}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">{t('complaintForm.residentialAddress')}</dt>
-                    <dd className="font-medium text-slate-800">{user.residentialAddress || '—'}</dd>
-                  </div>
-                  <div>
                     <dt className="text-xs text-slate-500">{t('complaintForm.preferredLanguage')}</dt>
                     <dd className="font-medium text-slate-800">
                       {t(`languages.${user.preferredLanguage}`)}
@@ -1165,9 +1085,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     setMissingVoiceFields((prev) => prev.filter((f) => f !== 'fullName'));
                   }}
                   className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                    isFieldFlagged('fullName')
-                      ? 'border-amber-400 bg-amber-50/40'
-                      : 'border-slate-300'
+                    fieldBorder('fullName')
                   }`}
                 />
                 {errors.fullName && (
@@ -1190,9 +1108,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     setMissingVoiceFields((prev) => prev.filter((f) => f !== 'mobileNumber'));
                   }}
                   className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                    isFieldFlagged('mobileNumber')
-                      ? 'border-amber-400 bg-amber-50/40'
-                      : 'border-slate-300'
+                    fieldBorder('mobileNumber')
                   }`}
                 />
                 {errors.mobileNumber && (
@@ -1233,31 +1149,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     {t('complaintForm.genders.prefer_not_to_say')}
                   </option>
                 </select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label htmlFor="cf-address" className="block text-xs font-semibold text-slate-700">
-                  {t('complaintForm.residentialAddress')} *
-                </label>
-                <input
-                  id="cf-address"
-                  type="text"
-                  value={residentialAddress}
-                  onChange={(e) => {
-                    setResidentialAddress(e.target.value);
-                    setMissingVoiceFields((prev) =>
-                      prev.filter((f) => f !== 'residentialAddress')
-                    );
-                  }}
-                  className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                    isFieldFlagged('residentialAddress')
-                      ? 'border-amber-400 bg-amber-50/40'
-                      : 'border-slate-300'
-                  }`}
-                />
-                {errors.residentialAddress && (
-                  <p className="mt-1 text-xs text-rose-600">{errors.residentialAddress}</p>
-                )}
               </div>
 
               <div>
@@ -1333,7 +1224,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
 
             {inputMethod === 'voice' && (
               <div className="mt-4 space-y-4">
-                {!user && (
+                {!user && !voiceExtractedOnce && (
                   <div className="rounded-xl border border-teal-200 bg-[#E6F4F2] p-3.5 text-xs text-[#0F2942]">
                     <p className="font-bold">{t('complaintForm.voiceChecklistTitle')}</p>
                     <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700">
@@ -1343,28 +1234,30 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   </div>
                 )}
 
-                <VoiceInput
-                  defaultLanguage={inputLanguage}
-                  initialTranscript={voiceTranscript}
-                  extractionContext={
-                    voiceExtractedOnce
-                      ? buildCurrentVoiceContext(
-                          correctionFields.length > 0
-                            ? correctionFields
-                            : liveMissingFields,
-                          correctionFields.length > 0 ? correctionFields : undefined
-                        )
-                      : undefined
-                  }
-                  onApplyTranscript={(transcriptText, voiceLang) => {
-                    setVoiceTranscript(transcriptText);
-                    if (!description.trim() || description.trim().length < 15) {
-                      setDescription(transcriptText);
+                {(user || !voiceExtractedOnce) && (
+                  <VoiceInput
+                    defaultLanguage={inputLanguage}
+                    initialTranscript={voiceTranscript}
+                    extractionContext={
+                      voiceExtractedOnce
+                        ? buildCurrentVoiceContext(
+                            correctionFields.length > 0
+                              ? correctionFields
+                              : liveMissingFields,
+                            correctionFields.length > 0 ? correctionFields : undefined
+                          )
+                        : buildCurrentVoiceContext()
                     }
-                    setInputLanguage(voiceLang);
-                  }}
-                  onApplyExtractedFields={handleApplyVoiceExtraction}
-                />
+                    onApplyTranscript={(transcriptText, voiceLang) => {
+                      setVoiceTranscript(transcriptText);
+                      if (!description.trim() || description.trim().length < 15) {
+                        setDescription(transcriptText);
+                      }
+                      setInputLanguage(voiceLang);
+                    }}
+                    onApplyExtractedFields={handleApplyVoiceExtraction}
+                  />
+                )}
 
                 {!user && voiceExtractedOnce && liveMissingFields.length > 0 && (
                   <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
@@ -1472,13 +1365,10 @@ export const ComplaintRegistrationPage: React.FC = () => {
                           'fullName',
                           'mobileNumber',
                           'email',
-                          'residentialAddress',
                           'category',
                           'subcategory',
                           'description',
                           'locationAddress',
-                          'city',
-                          'area',
                           'durationOfProblem',
                         ].map((fieldKey) => {
                           const selected = correctionFields.includes(fieldKey);
@@ -1591,9 +1481,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     }}
                     placeholder={t('complaintForm.categoryPlaceholder')}
                     className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                      isFieldFlagged('category')
-                        ? 'border-amber-400 bg-amber-50/40'
-                        : 'border-slate-300'
+                      fieldBorder('category')
                     }`}
                   />
                   {errors.category && (
@@ -1615,9 +1503,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     }}
                     placeholder={t('complaintForm.subcategoryPlaceholder')}
                     className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                      isFieldFlagged('subcategory')
-                        ? 'border-amber-400 bg-amber-50/40'
-                        : 'border-slate-300'
+                      fieldBorder('subcategory')
                     }`}
                   />
                   {errors.subcategory && (
@@ -1640,9 +1526,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   }}
                   placeholder={t('complaintForm.complaintDescriptionPlaceholder')}
                   className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                    isFieldFlagged('description')
-                      ? 'border-amber-400 bg-amber-50/40'
-                      : 'border-slate-300'
+                    fieldBorder('description')
                   }`}
                 />
                 {errors.description && (
@@ -1652,9 +1536,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
 
               {/* Location Sub-grid */}
               <div className="border-t border-slate-100 pt-4">
-                <h3 className="text-sm font-bold text-[#0F2942]">
-                  {t('complaintForm.locationSection')}
-                </h3>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
                     <label htmlFor="cf-loc" className="block text-xs font-semibold text-slate-700">
@@ -1663,6 +1544,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <input
                       id="cf-loc"
                       type="text"
+                      maxLength={200}
                       value={complaintLocation}
                       onChange={(e) => {
                         setComplaintLocation(e.target.value);
@@ -1672,9 +1554,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                       }}
                       placeholder={t('complaintForm.complaintLocationPlaceholder')}
                       className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                        isFieldFlagged('locationAddress')
-                          ? 'border-amber-400 bg-amber-50/40'
-                          : 'border-slate-300'
+                        fieldBorder('locationAddress')
                       }`}
                     />
                     {errors.complaintLocation && (
@@ -1682,66 +1562,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                         {errors.complaintLocation}
                       </p>
                     )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="cf-city" className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.city')} *
-                    </label>
-                    <input
-                      id="cf-city"
-                      type="text"
-                      value={city}
-                      onChange={(e) => {
-                        setCity(e.target.value);
-                        setMissingVoiceFields((prev) => prev.filter((f) => f !== 'city'));
-                      }}
-                      className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                        isFieldFlagged('city')
-                          ? 'border-amber-400 bg-amber-50/40'
-                          : 'border-slate-300'
-                      }`}
-                    />
-                    {errors.city && (
-                      <p className="mt-1 text-xs text-rose-600">{errors.city}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="cf-area" className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.area')} *
-                    </label>
-                    <input
-                      id="cf-area"
-                      type="text"
-                      value={area}
-                      onChange={(e) => {
-                        setArea(e.target.value);
-                        setMissingVoiceFields((prev) => prev.filter((f) => f !== 'area'));
-                      }}
-                      className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                        isFieldFlagged('area')
-                          ? 'border-amber-400 bg-amber-50/40'
-                          : 'border-slate-300'
-                      }`}
-                    />
-                    {errors.area && (
-                      <p className="mt-1 text-xs text-rose-600">{errors.area}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="cf-ward" className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.wardNumber')}{' '}
-                      <span className="font-normal text-slate-400">({t('common.optional')})</span>
-                    </label>
-                    <input
-                      id="cf-ward"
-                      type="text"
-                      value={wardNumber}
-                      onChange={(e) => setWardNumber(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none"
-                    />
                   </div>
 
                   <div>
@@ -1760,9 +1580,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                       }}
                       placeholder={t('complaintForm.durationPlaceholder')}
                       className={`mt-1 w-full rounded-lg border px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none ${
-                        isFieldFlagged('durationOfProblem')
-                          ? 'border-amber-400 bg-amber-50/40'
-                          : 'border-slate-300'
+                        fieldBorder('durationOfProblem')
                       }`}
                     />
                     {errors.durationOfProblem && (
@@ -1856,7 +1674,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
         </form>
       ) : step === 'review' ? (
         /* Section D: Common Editable Review & Confirmation */
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
+        <div lang={inputLanguage} className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold text-[#0F2942]">
@@ -1923,20 +1741,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                       <p className="mt-1 text-xs text-rose-600">{errors.mobileNumber}</p>
                     )}
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.residentialAddress')} *
-                    </label>
-                    <input
-                      type="text"
-                      value={residentialAddress}
-                      onChange={(e) => setResidentialAddress(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    />
-                    {errors.residentialAddress && (
-                      <p className="mt-1 text-xs text-rose-600">{errors.residentialAddress}</p>
-                    )}
-                  </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700">
                       {t('complaintForm.age')}
@@ -1991,10 +1795,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <dd className="font-semibold text-slate-900">{mobileNumber}</dd>
                   </div>
                   <div>
-                    <dt className="text-xs text-slate-500">{t('complaintForm.residentialAddress')}</dt>
-                    <dd className="font-medium text-slate-800">{residentialAddress}</dd>
-                  </div>
-                  <div>
                     <dt className="text-xs text-slate-500">{t('complaintForm.preferredLanguage')}</dt>
                     <dd className="font-medium text-slate-800">
                       {t(`languages.${preferredLanguage}`)}
@@ -2028,6 +1828,12 @@ export const ComplaintRegistrationPage: React.FC = () => {
               <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
                 {t('complaintForm.complaintSection')}
               </h3>
+              {inputMethod === 'voice' && voiceTranscript && voiceTranscript !== description && (
+                <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3">
+                  <p className="text-xs font-semibold text-slate-500">{t('complaintForm.originalTranscript')}</p>
+                  <p className="mt-1 whitespace-pre-line text-sm text-slate-900">{voiceTranscript}</p>
+                </div>
+              )}
               {isEditingReview ? (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div>
@@ -2053,7 +1859,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                       <option value="">{t('complaintForm.letAiDecide')}</option>
                       {DEPARTMENTS.map((dept) => (
                         <option key={dept.id} value={dept.id}>
-                          {dept.number}. {dept.name[language]}
+                          {dept.number}. {dept.name[inputLanguage]}
                         </option>
                       ))}
                     </select>
@@ -2106,6 +1912,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     </label>
                     <input
                       type="text"
+                      maxLength={200}
                       value={complaintLocation}
                       onChange={(e) => setComplaintLocation(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
@@ -2113,45 +1920,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     {errors.complaintLocation && (
                       <p className="mt-1 text-xs text-rose-600">{errors.complaintLocation}</p>
                     )}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.city')} *
-                    </label>
-                    <input
-                      type="text"
-                      value={city}
-                      onChange={(e) => setCity(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    />
-                    {errors.city && (
-                      <p className="mt-1 text-xs text-rose-600">{errors.city}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.area')} *
-                    </label>
-                    <input
-                      type="text"
-                      value={area}
-                      onChange={(e) => setArea(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    />
-                    {errors.area && (
-                      <p className="mt-1 text-xs text-rose-600">{errors.area}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      {t('complaintForm.wardNumber')}
-                    </label>
-                    <input
-                      type="text"
-                      value={wardNumber}
-                      onChange={(e) => setWardNumber(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                    />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700">
@@ -2186,7 +1954,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <dt className="text-xs text-slate-500">{t('complaintForm.preferredDepartment')}</dt>
                     <dd className="font-semibold text-[#0D7A6F]">
                       {selectedDepartmentObj
-                        ? selectedDepartmentObj.name[language]
+                        ? selectedDepartmentObj.name[inputLanguage]
                         : t('complaintForm.letAiDecide')}
                     </dd>
                   </div>
@@ -2201,13 +1969,13 @@ export const ComplaintRegistrationPage: React.FC = () => {
                       {category && (
                         <div>
                           <dt className="text-xs text-slate-500">{t('complaintForm.category')}</dt>
-                          <dd className="font-medium text-slate-900">{category}</dd>
+                          <dd className="font-medium text-slate-900">{reviewClassification(category)}</dd>
                         </div>
                       )}
                       {subcategory && (
                         <div>
                           <dt className="text-xs text-slate-500">{t('complaintForm.subcategory')}</dt>
-                          <dd className="font-medium text-slate-900">{subcategory}</dd>
+                          <dd className="font-medium text-slate-900">{reviewClassification(subcategory)}</dd>
                         </div>
                       )}
                     </div>
@@ -2218,18 +1986,10 @@ export const ComplaintRegistrationPage: React.FC = () => {
                       {description}
                     </dd>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <dt className="text-xs text-slate-500">{t('complaintForm.complaintLocation')}</dt>
                       <dd className="font-medium text-slate-900">{complaintLocation}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-slate-500">
-                        {t('complaintForm.area')} / {t('complaintForm.city')}
-                      </dt>
-                      <dd className="font-medium text-slate-900">
-                        {area}, {city} {wardNumber ? `(${wardNumber})` : ''}
-                      </dd>
                     </div>
                     <div>
                       <dt className="text-xs text-slate-500">{t('complaintForm.duration')}</dt>
@@ -2274,13 +2034,10 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     'fullName',
                     'mobileNumber',
                     'email',
-                    'residentialAddress',
                     'category',
                     'subcategory',
                     'description',
                     'locationAddress',
-                    'city',
-                    'area',
                     'durationOfProblem',
                   ].map((fieldKey) => {
                     const selected = correctionFields.includes(fieldKey);
@@ -2336,7 +2093,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 setSubmitError('');
                 setIsEditingReview(false);
                 setIdempotencyKey(createDraftIdempotencyKey());
-                setStep(!user && inputMethod === 'voice' ? 'voice' : 'form');
+                setStep('form');
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -2346,23 +2103,21 @@ export const ComplaintRegistrationPage: React.FC = () => {
             </button>
 
             <button
+              translate="no"
               type="button"
               disabled={isSubmitting}
               onClick={handleConfirmSubmit}
               className="inline-flex items-center gap-2 rounded-xl bg-[#0D7A6F] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095d54] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isSubmitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Send className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isSubmitting
+              <Loader2 className={isSubmitting ? "h-4 w-4 animate-spin" : "hidden"} aria-hidden="true" />
+              <Send className={isSubmitting ? "hidden" : "h-4 w-4"} aria-hidden="true" />
+              <span>{isSubmitting
                 ? user
                   ? t('complaintForm.submittingButton')
                   : t('complaintForm.sendingOtpButton')
                 : user
                   ? t('complaintForm.confirmSubmitButton')
-                  : t('complaintForm.confirmProceedVerification')}
+                  : t('complaintForm.confirmProceedVerification')}</span>
             </button>
           </div>
         </div>
@@ -2456,18 +2211,16 @@ export const ComplaintRegistrationPage: React.FC = () => {
             </div>
 
             <button
+              translate="no"
               type="submit"
               disabled={isSubmitting}
               className="inline-flex items-center gap-2 rounded-xl bg-[#0D7A6F] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095d54] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {isSubmitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              )}
-              {isSubmitting
+              <Loader2 className={isSubmitting ? "h-4 w-4 animate-spin" : "hidden"} aria-hidden="true" />
+              <CheckCircle2 className={isSubmitting ? "hidden" : "h-4 w-4"} aria-hidden="true" />
+              <span>{isSubmitting
                 ? t('complaintForm.otpStep.verifyingButton')
-                : t('complaintForm.otpStep.verifyAndSubmitButton')}
+                : t('complaintForm.otpStep.verifyAndSubmitButton')}</span>
             </button>
           </div>
         </form>

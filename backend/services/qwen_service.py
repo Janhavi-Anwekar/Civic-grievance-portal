@@ -1,13 +1,6 @@
-import json
-import logging
-import re
 from typing import Any, Optional
-from fastapi import HTTPException, status
-import httpx
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from config.settings import Settings
 from schemas.auth import _normalize_mobile
-from schemas.complaint import LanguageCode
 from schemas.voice import (
     KNOWN_DEPARTMENT_IDS,
     ExtractedCitizenFields,
@@ -15,7 +8,6 @@ from schemas.voice import (
     VoiceExtractResponse,
 )
 
-logger = logging.getLogger(__name__)
 _EMAIL_ADAPTER = TypeAdapter(EmailStr)
 
 CITIZEN_FIELD_KEYS = {
@@ -24,7 +16,6 @@ CITIZEN_FIELD_KEYS = {
     "email",
     "age",
     "gender",
-    "residentialAddress",
 }
 VALID_GENDERS = {"male", "female", "other", "prefer_not_to_say"}
 COMPLAINT_FIELD_KEYS = {
@@ -54,8 +45,7 @@ Required JSON schema:
     "mobileNumber": string | null,
     "email": string | null,
     "age": integer | null,
-    "gender": "male" | "female" | "other" | "prefer_not_to_say" | null,
-    "residentialAddress": string | null
+    "gender": "male" | "female" | "other" | "prefer_not_to_say" | null
   },
   "complaint": {
     "title": string | null,
@@ -87,39 +77,6 @@ def _strip_optional_text(value: Any, max_len: int) -> Optional[str]:
     if not cleaned:
         return None
     return cleaned[:max_len]
-
-
-def _extract_json_object(raw_data: Any) -> dict[str, Any]:
-    """Handle both direct JSON objects and Ollama/OpenAI chat envelope responses."""
-    if isinstance(raw_data, dict):
-        if "citizen" in raw_data or "complaint" in raw_data:
-            return raw_data
-        msg = raw_data.get("message")
-        if isinstance(msg, dict) and isinstance(msg.get("content"), str):
-            raw_text = msg["content"]
-        elif isinstance(raw_data.get("choices"), list) and raw_data["choices"]:
-            first = raw_data["choices"][0]
-            raw_text = (
-                first.get("message", {}).get("content", "")
-                if isinstance(first, dict)
-                else ""
-            )
-        elif isinstance(raw_data.get("response"), str):
-            raw_text = raw_data["response"]
-        else:
-            raw_text = ""
-    elif isinstance(raw_data, str):
-        raw_text = raw_data
-    else:
-        raw_text = ""
-
-    match = re.search(r"\{.*\}", raw_text, flags=re.DOTALL)
-    if not match:
-        raise ValueError("No JSON object found in Qwen response.")
-    parsed = json.loads(match.group(0))
-    if not isinstance(parsed, dict):
-        raise ValueError("Extracted JSON root is not an object.")
-    return parsed
 
 
 def _sanitize_existing_citizen(
@@ -163,13 +120,6 @@ def _sanitize_existing_citizen(
     if raw_gender and raw_gender.lower() in VALID_GENDERS:
         c_gender = raw_gender.lower()
 
-    c_addr = _strip_optional_text(existing.residentialAddress, 300)
-    if c_addr and len(c_addr) < 5:
-        unclear_fields.append("residentialAddress")
-        validation_errors["residentialAddress"] = (
-            "Residential address must be at least 5 characters."
-        )
-        c_addr = None
 
     return ExtractedCitizenFields(
         fullName=c_name,
@@ -177,7 +127,6 @@ def _sanitize_existing_citizen(
         email=c_email,
         age=c_age,
         gender=c_gender,
-        residentialAddress=c_addr,
     )
 
 
@@ -213,7 +162,7 @@ def _sanitize_existing_complaint(
     loc_addr = _strip_optional_text(existing.locationAddress, 200)
     if loc_addr and len(loc_addr) < 3:
         unclear_fields.append("locationAddress")
-        validation_errors["locationAddress"] = "Location landmark must be at least 3 characters."
+        validation_errors["locationAddress"] = "Complaint address must be at least 3 characters."
         loc_addr = None
 
     city = _strip_optional_text(existing.city, 100)
@@ -223,11 +172,6 @@ def _sanitize_existing_complaint(
         city = None
 
     area = _strip_optional_text(existing.area, 100)
-    if area and len(area) < 2:
-        unclear_fields.append("area")
-        validation_errors["area"] = "Area must be at least 2 characters."
-        area = None
-
     ward = _strip_optional_text(existing.wardNumber, 50)
     duration = _strip_optional_text(existing.durationOfProblem, 100)
     affected = (
@@ -368,22 +312,6 @@ def validate_and_normalize_extraction(
                 else:
                     unclear_fields.append("gender")
 
-        if _should_accept("residentialAddress", base_c.residentialAddress):
-            c_addr = _strip_optional_text(raw_citizen.get("residentialAddress"), 300)
-            if c_addr is not None:
-                if len(c_addr) < 5:
-                    unclear_fields.append("residentialAddress")
-                    validation_errors["residentialAddress"] = (
-                        "Extracted residential address is too short."
-                    )
-                else:
-                    base_c.residentialAddress = c_addr
-                    unclear_fields = [
-                        f for f in unclear_fields if f != "residentialAddress"
-                    ]
-                    validation_errors.pop("residentialAddress", None)
-                    updated_fields.append("residentialAddress")
-
         citizen_fields = base_c
 
     # 2. Complaint fields
@@ -445,7 +373,7 @@ def validate_and_normalize_extraction(
             if len(loc_val) < 3:
                 unclear_fields.append("locationAddress")
                 validation_errors["locationAddress"] = (
-                    "Extracted location landmark is too short."
+                    "Extracted complaint address is too short."
                 )
             else:
                 base_comp.locationAddress = loc_val
@@ -468,14 +396,8 @@ def validate_and_normalize_extraction(
     if _should_accept("area", base_comp.area):
         area_val = _strip_optional_text(raw_complaint.get("area"), 100)
         if area_val is not None:
-            if len(area_val) < 2:
-                unclear_fields.append("area")
-                validation_errors["area"] = "Area must be at least 2 characters."
-            else:
-                base_comp.area = area_val
-                unclear_fields = [f for f in unclear_fields if f != "area"]
-                validation_errors.pop("area", None)
-                updated_fields.append("area")
+            base_comp.area = area_val
+            updated_fields.append("area")
 
     if _should_accept("wardNumber", base_comp.wardNumber):
         ward_val = _strip_optional_text(raw_complaint.get("wardNumber"), 50)
@@ -520,23 +442,17 @@ def validate_and_normalize_extraction(
             missing_fields.append("fullName")
         if not citizen_fields.mobileNumber:
             missing_fields.append("mobileNumber")
-        if not citizen_fields.residentialAddress:
-            missing_fields.append("residentialAddress")
 
     if len(base_comp.description or "") < 15:
         missing_fields.append("description")
     if not base_comp.locationAddress:
         missing_fields.append("locationAddress")
-    if not base_comp.city:
-        missing_fields.append("city")
-    if not base_comp.area:
-        missing_fields.append("area")
     if not base_comp.durationOfProblem:
         missing_fields.append("durationOfProblem")
 
     blocking_unclear = set(unclear_fields) & (
-        {"fullName", "mobileNumber", "residentialAddress"}
-        | {"description", "locationAddress", "city", "area", "durationOfProblem"}
+        {"fullName", "mobileNumber"}
+        | {"description", "locationAddress", "durationOfProblem"}
     )
     is_valid = len(missing_fields) == 0 and len(blocking_unclear) == 0
 
@@ -549,100 +465,4 @@ def validate_and_normalize_extraction(
         validationErrors=validation_errors,
         updatedFields=updated_fields,
         provider="remote_qwen",
-    )
-
-
-async def extract_complaint_with_remote_qwen(
-    transcript: str,
-    spoken_language: LanguageCode,
-    is_authenticated: bool,
-    settings: Settings,
-    existing_citizen: Optional[ExtractedCitizenFields] = None,
-    existing_complaint: Optional[ExtractedComplaintFields] = None,
-    target_fields: Optional[list[str]] = None,
-    overwrite_fields: Optional[list[str]] = None,
-) -> VoiceExtractResponse:
-    """
-    Call the configured remote Qwen extraction service via HTTP and strictly
-    validate its JSON output on the backend. Never runs any local LLM here.
-    """
-    if not settings.qwen_api_url or not settings.qwen_api_url.strip():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Remote Qwen extraction service is not configured yet. "
-                "Please review and fill the complaint form fields manually."
-            ),
-        )
-
-    headers: dict[str, str] = {"Content-Type": "application/json"}
-    if settings.qwen_api_key:
-        headers["Authorization"] = f"Bearer {settings.qwen_api_key.strip()}"
-
-    requested = sorted(set(target_fields or []) | set(overwrite_fields or []))
-    context_lines = [
-        f"Spoken language: {spoken_language}",
-        f"Authenticated user (do not extract citizen fields): {is_authenticated}",
-    ]
-    if requested:
-        context_lines.append(
-            f"Target fields requested in this follow-up/correction: {', '.join(requested)}. "
-            "Extract ONLY these fields if mentioned; set all other fields to null."
-        )
-    if existing_complaint is not None:
-        context_lines.append(
-            "Other valid details have already been captured; do not repeat or overwrite unrelated fields."
-        )
-    context_lines.append(f"Transcript:\n{transcript}")
-
-    request_body = {
-        "model": settings.qwen_model,
-        "stream": False,
-        "format": "json",
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": "\n".join(context_lines)},
-        ],
-    }
-
-    try:
-        async with httpx.AsyncClient(
-            timeout=float(settings.ai_request_timeout_seconds)
-        ) as client:
-            response = await client.post(
-                settings.qwen_api_url.strip(),
-                headers=headers,
-                json=request_body,
-            )
-    except httpx.HTTPError as exc:
-        logger.error("Remote Qwen transport error (%s).", type(exc).__name__)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Remote AI extraction service is unreachable. Please fill fields manually.",
-        )
-
-    if response.status_code < 200 or response.status_code >= 300:
-        logger.error("Remote Qwen returned HTTP %s.", response.status_code)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Remote AI extraction service returned an error. Please review manually.",
-        )
-
-    try:
-        parsed_json = _extract_json_object(response.json())
-    except (ValueError, json.JSONDecodeError) as exc:
-        logger.error("Remote Qwen JSON parse failure (%s).", type(exc).__name__)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Remote AI extraction output was not valid structured JSON.",
-        )
-
-    return validate_and_normalize_extraction(
-        parsed_json,
-        transcript=transcript,
-        is_authenticated=is_authenticated,
-        existing_citizen=existing_citizen,
-        existing_complaint=existing_complaint,
-        target_fields=target_fields,
-        overwrite_fields=overwrite_fields,
     )

@@ -23,6 +23,7 @@ class Complaint(Base):
     department_id: Mapped[str | None] = mapped_column(
         String(64), nullable=True, index=True
     )
+    official_department_id: Mapped[str | None] = mapped_column(String(4), nullable=True)
     location_address: Mapped[str] = mapped_column(String(200), nullable=False)
     location_city: Mapped[str] = mapped_column(String(100), nullable=False)
     location_area: Mapped[str] = mapped_column(String(100), nullable=False)

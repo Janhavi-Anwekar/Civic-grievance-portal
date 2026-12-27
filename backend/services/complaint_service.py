@@ -307,7 +307,6 @@ def verify_guest_and_submit_complaint(
             if existing_user is not None:
                 existing_user.full_name = snapshot.fullName
                 existing_user.email = candidate_email
-                existing_user.address = snapshot.residentialAddress
                 existing_user.preferred_language = snapshot.preferredLanguage
                 existing_user.is_registered_account = True
                 existing_user.is_mobile_verified = True
@@ -319,7 +318,6 @@ def verify_guest_and_submit_complaint(
                     full_name=snapshot.fullName,
                     mobile_number=pending.mobile_number,
                     email=candidate_email,
-                    address=snapshot.residentialAddress,
                     preferred_language=snapshot.preferredLanguage,
                     role="citizen",
                     is_registered_account=True,

@@ -79,13 +79,10 @@ def _complaint_fields(title: str, idempotency_key: str) -> dict:
         "inputLanguage": "en",
         "location": {
             "address": "Opposite Civil Hospital Road",
-            "city": "Nanded",
-            "area": "Vazirabad",
-            "wardNumber": "Ward 8",
         },
         "durationOfProblem": "4 days",
         "affectedCount": 35,
-        "preferredDepartmentId": "public-works",
+        "preferredDepartmentId": "pwd",
         "attachments": [],
         "inputMethod": "text",
         "idempotencyKey": idempotency_key,
@@ -178,7 +175,6 @@ def run_submission_flow_tests() -> None:
                     "fullName": "Rohan Jadhav",
                     "mobileNumber": mob_b,
                     "email": "rohan.flowb@example.com",
-                    "residentialAddress": "Lane 3, Taroda Naka, Nanded",
                     "preferredLanguage": "hi",
                 },
                 "inputMethod": "voice",
@@ -226,6 +222,13 @@ def run_submission_flow_tests() -> None:
         assert r_ok_b.status_code == 201, r_ok_b.text
         cid_b = r_ok_b.json()["complaintId"]
 
+        with SessionLocal() as db:
+            assert db.query(User).filter_by(mobile_number=mob_b).one().address == ""
+            assert db.get(Complaint, cid_b).official_department_id == "D001"
+            assert db.get(Complaint, cid_b).location_city == ""
+            assert db.get(Complaint, cid_b).location_area == ""
+            assert db.get(Complaint, cid_b).location_address == "Opposite Civil Hospital Road"
+
         # Valid retry with same token + OTP returns same complaintId
         r_retry_b = client.post(
             "/api/complaints/guest/verify-and-submit",
@@ -243,7 +246,6 @@ def run_submission_flow_tests() -> None:
                 "citizenSnapshot": {
                     "fullName": "Sneha Patil",
                     "mobileNumber": mob_other,
-                    "residentialAddress": "Other Colony, Nanded",
                     "preferredLanguage": "en",
                 },
             },
@@ -310,7 +312,6 @@ def run_submission_flow_tests() -> None:
                 "citizenSnapshot": {
                     "fullName": "Rollback Test Citizen",
                     "mobileNumber": mob_d,
-                    "residentialAddress": "Station Road, Nanded",
                     "preferredLanguage": "en",
                 },
             },

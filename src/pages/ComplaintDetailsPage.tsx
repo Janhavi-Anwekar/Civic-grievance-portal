@@ -170,7 +170,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 {t('complaintDetail.assignedDepartment')}
               </span>
               <p className="mt-0.5 font-bold text-[#0F2942]">
-                {department?.name[language] ?? complaint.departmentId}
+                {department?.name[language] ?? t('common.notSpecified')}
               </p>
             </div>
             <div>
@@ -186,9 +186,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 {t('complaintForm.complaintLocation')}
               </span>
               <p className="mt-0.5 font-medium text-slate-800">
-                {complaint.location.address}, {complaint.location.area},{' '}
-                {complaint.location.city}
-                {complaint.location.wardNumber ? ` (${complaint.location.wardNumber})` : ''}
+                {complaint.location.address}
               </p>
             </div>
           </div>

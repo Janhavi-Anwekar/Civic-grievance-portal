@@ -16,10 +16,9 @@ class CitizenSnapshotIn(BaseModel):
     email: Optional[EmailStr] = None
     age: Optional[int] = Field(default=None, ge=1, le=120)
     gender: Optional[GenderOption] = "prefer_not_to_say"
-    residentialAddress: str = Field(..., min_length=5, max_length=300)
     preferredLanguage: LanguageCode = "en"
 
-    @field_validator("fullName", "residentialAddress", mode="before")
+    @field_validator("fullName", mode="before")
     @classmethod
     def strip_required_strings(cls, value: object) -> object:
         if isinstance(value, str):
@@ -50,8 +49,8 @@ class CitizenSnapshotIn(BaseModel):
 
 class ComplaintLocationIn(BaseModel):
     address: str = Field(..., min_length=3, max_length=200)
-    city: str = Field(..., min_length=2, max_length=100)
-    area: str = Field(..., min_length=2, max_length=100)
+    city: Optional[str] = Field(default=None, max_length=100)
+    area: Optional[str] = Field(default=None, max_length=100)
     wardNumber: Optional[str] = Field(default=None, max_length=50)
 
     @field_validator("address", "city", "area", "wardNumber", mode="before")

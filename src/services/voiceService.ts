@@ -15,7 +15,8 @@ export interface VoiceUploadResult {
 export interface VoiceTranscribeResult {
   transcript: string;
   detectedLanguage: LanguageCode;
-  provider: 'remote_whisper';
+  provider: 'remote_whisper' | 'grievance_ai';
+  extraction?: VoiceExtractResult;
 }
 
 export interface ExtractedCitizenFields {
@@ -24,7 +25,6 @@ export interface ExtractedCitizenFields {
   email?: string | null;
   age?: number | null;
   gender?: string | null;
-  residentialAddress?: string | null;
 }
 
 export interface ExtractedComplaintFields {
@@ -39,9 +39,11 @@ export interface ExtractedComplaintFields {
   durationOfProblem?: string | null;
   affectedCount?: number | null;
   preferredDepartmentId?: string | null;
+  officialDepartmentId?: string | null;
 }
 
 export interface VoiceExtractionContext {
+  previousText?: string;
   existingCitizen?: ExtractedCitizenFields;
   existingComplaint?: ExtractedComplaintFields;
   targetFields?: string[];
@@ -56,7 +58,8 @@ export interface VoiceExtractResult {
   validated: boolean;
   validationErrors: Record<string, string>;
   updatedFields: string[];
-  provider: 'remote_qwen';
+  provider: 'remote_qwen' | 'grievance_ai';
+  followUpQuestions?: string[];
 }
 
 export const voiceService = {
@@ -88,10 +91,12 @@ export const voiceService = {
 
   async transcribeVoiceAudio(
     audioBlob: Blob,
-    language: LanguageCode
+    language: LanguageCode,
+    context?: VoiceExtractionContext
   ): Promise<VoiceTranscribeResult> {
     const formData = new FormData();
-    const ext = audioBlob.type.includes('mp4') ? 'mp4' : 'webm';
+    if (context) formData.append('context', JSON.stringify(context));
+    const ext = audioBlob.type.includes('ogg') ? 'ogg' : audioBlob.type.includes('mp4') ? 'mp4' : 'webm';
     formData.append('file', audioBlob, `complaint.${ext}`);
     formData.append('language', language);
 
@@ -111,6 +116,7 @@ export const voiceService = {
       body: JSON.stringify({
         transcript,
         spokenLanguage,
+        previousText: context?.previousText,
         ...(context?.existingCitizen ? { existingCitizen: context.existingCitizen } : {}),
         ...(context?.existingComplaint ? { existingComplaint: context.existingComplaint } : {}),
         ...(context?.targetFields?.length ? { targetFields: context.targetFields } : {}),

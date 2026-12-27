@@ -4,6 +4,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from models.complaint import Complaint
 from models.user import User
+from services.department_ids import OFFICIAL_IDS
 from schemas.complaint import ComplaintSubmissionRequest
 
 
@@ -38,9 +39,10 @@ def create_complaint_for_user(
         category=payload.category,
         subcategory=payload.subcategory,
         department_id=assigned_department,
+        official_department_id=OFFICIAL_IDS.get(assigned_department),
         location_address=payload.location.address,
-        location_city=payload.location.city,
-        location_area=payload.location.area,
+        location_city=payload.location.city or "",
+        location_area=payload.location.area or "",
         location_ward=payload.location.wardNumber,
         duration=payload.durationOfProblem,
         affected_count=payload.affectedCount,
@@ -74,7 +76,6 @@ def create_user_and_complaint(
             email=str(payload.citizenSnapshot.email)
             if payload.citizenSnapshot.email
             else None,
-            address=payload.citizenSnapshot.residentialAddress,
             preferred_language=payload.citizenSnapshot.preferredLanguage,
             role="citizen",
             is_registered_account=False,
@@ -160,5 +161,6 @@ def update_complaint_by_officer(
         complaint.officer_notes = officer_notes
     if new_department_id is not None:
         complaint.department_id = new_department_id
+        complaint.official_department_id = OFFICIAL_IDS.get(new_department_id)
     db.flush()
     return complaint

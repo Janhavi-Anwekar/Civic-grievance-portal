@@ -198,9 +198,7 @@ export const OfficerDashboardPage: React.FC = () => {
                     {t('complaintForm.complaintLocation')}
                   </span>
                   <p className="mt-1 text-slate-800">
-                    {selectedComplaint.location.address},{' '}
-                    {selectedComplaint.location.area},{' '}
-                    {selectedComplaint.location.city}
+                    {selectedComplaint.location.address}
                   </p>
                 </div>
                 <div className="rounded-lg border border-slate-200 p-3">

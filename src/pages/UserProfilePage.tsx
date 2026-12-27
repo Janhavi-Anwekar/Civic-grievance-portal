@@ -403,7 +403,7 @@ export const UserProfilePage: React.FC = () => {
                             </span>
                           </td>
                           <td className="px-3 py-3.5 text-slate-700">
-                            {dept?.name[language] ?? c.departmentId}
+                            {dept?.name[language] ?? t('common.notSpecified')}
                           </td>
                           <td className="px-3 py-3.5 text-slate-600">
                             {new Date(c.registeredAt).toLocaleDateString()}

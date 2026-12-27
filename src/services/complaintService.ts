@@ -75,7 +75,6 @@ function mapBackendComplaint(
     citizenSnapshot: {
       fullName: row.citizenName ?? currentUser?.fullName ?? 'Citizen',
       mobileNumber: currentUser?.mobileNumber ?? '',
-      residentialAddress: currentUser?.residentialAddress ?? '',
       preferredLanguage: row.inputLanguage,
     },
     title: titleText,
@@ -335,13 +334,11 @@ export const complaintService = {
           fullName: citizenUser.fullName,
           mobileNumber: citizenUser.mobileNumber,
           email: citizenUser.email,
-          residentialAddress: citizenUser.residentialAddress ?? '',
           preferredLanguage: citizenUser.preferredLanguage,
         }
       : payload.citizenSnapshot ?? {
           fullName: 'Citizen',
           mobileNumber: '',
-          residentialAddress: '',
           preferredLanguage: payload.inputLanguage,
         };
 
@@ -443,7 +440,6 @@ export const complaintService = {
       citizenSnapshot: {
         fullName: '',
         mobileNumber: '',
-        residentialAddress: '',
         preferredLanguage: 'en',
       },
       title: res.complaintId,

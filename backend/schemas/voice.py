@@ -31,7 +31,6 @@ class ExtractedCitizenFields(BaseModel):
     email: Optional[str] = None
     age: Optional[int] = None
     gender: Optional[str] = None
-    residentialAddress: Optional[str] = None
 
 
 class ExtractedComplaintFields(BaseModel):
@@ -42,6 +41,7 @@ class ExtractedComplaintFields(BaseModel):
     locationAddress: Optional[str] = None
     city: Optional[str] = None
     area: Optional[str] = None
+    officialDepartmentId: Optional[str] = None
     wardNumber: Optional[str] = None
     durationOfProblem: Optional[str] = None
     affectedCount: Optional[int] = None
@@ -57,19 +57,17 @@ class VoiceUploadResponse(BaseModel):
     message: str
 
 
-class VoiceTranscribeResponse(BaseModel):
-    transcript: str
-    detectedLanguage: LanguageCode
-    provider: Literal["remote_whisper"] = "remote_whisper"
-
-
-class VoiceExtractRequest(BaseModel):
-    transcript: str = Field(..., min_length=3, max_length=4000)
-    spokenLanguage: LanguageCode = "en"
+class VoiceContext(BaseModel):
+    previousText: Optional[str] = Field(default=None, max_length=3000)
     existingCitizen: Optional[ExtractedCitizenFields] = None
     existingComplaint: Optional[ExtractedComplaintFields] = None
     targetFields: Optional[list[str]] = None
     overwriteFields: Optional[list[str]] = None
+
+
+class VoiceExtractRequest(VoiceContext):
+    transcript: str = Field(..., min_length=3, max_length=4000)
+    spokenLanguage: LanguageCode = "en"
 
     @field_validator("transcript", mode="before")
     @classmethod
@@ -87,4 +85,12 @@ class VoiceExtractResponse(BaseModel):
     validated: bool
     validationErrors: dict[str, str]
     updatedFields: list[str] = Field(default_factory=list)
-    provider: Literal["remote_qwen"] = "remote_qwen"
+    followUpQuestions: list[str] = Field(default_factory=list)
+    provider: Literal["remote_qwen", "grievance_ai"] = "remote_qwen"
+
+
+class VoiceTranscribeResponse(BaseModel):
+    transcript: str
+    detectedLanguage: LanguageCode
+    provider: Literal["remote_whisper", "grievance_ai"] = "remote_whisper"
+    extraction: Optional[VoiceExtractResponse] = None

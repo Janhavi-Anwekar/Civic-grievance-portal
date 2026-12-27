@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import sys
 import uuid
@@ -27,8 +26,7 @@ def run_voice_pipeline_tests() -> None:
 
     # 1. Unconfigured remote URLs must return explicit 503 (never fabricate transcripts)
     unconfigured = Settings(
-        whisper_api_url=None,
-        qwen_api_url=None,
+        ai_base_url=None,
         postgres_password="test",
         auth_secret="x" * 32,
     )
@@ -46,29 +44,29 @@ def run_voice_pipeline_tests() -> None:
         json={"transcript": "Water supply is leaking near colony gate.", "spokenLanguage": "en"},
     )
     assert r_qwen_unconf.status_code == 503, r_qwen_unconf.text
-    print("PASS 1: Unconfigured remote Whisper & Qwen fail closed with HTTP 503")
+    print("PASS 1: Unconfigured remote GrievanceAI endpoints fail closed with HTTP 503")
 
-    # 2. Configured remote Whisper & Qwen (mocked HTTP) for Unregistered Guest
+    # 2. Configured remote GrievanceAI endpoints (mocked HTTP) for Unregistered Guest
     configured = Settings(
-        whisper_api_url="http://whisper-laptop:9000/transcribe",
-        qwen_api_url="http://qwen-laptop:11434/api/chat",
+        ai_base_url="http://ai.test",
         postgres_password="test",
         auth_secret="x" * 32,
     )
     app.dependency_overrides[get_settings] = lambda: configured
     app.dependency_overrides[get_optional_session_and_user] = lambda: None
 
-    async def mock_whisper_post(self, url, **kwargs):
-        assert url == "http://whisper-laptop:9000/transcribe"
+    async def mock_voice_post(self, url, **kwargs):
+        assert url == "http://ai.test/api/voice-grievance"
+        assert set(kwargs["files"]) == {"audio"}
         return _dummy_response(
             200,
-            {"transcript": "Drinking water pipe leak at Vazirabad Nanded since 3 days", "language": "en"},
+            {"ok": True, "raw_transcription": "Drinking water pipe leak at Vazirabad Nanded since 3 days", "grievance": {"category": "Water Supply"}},
         )
 
-    with patch("httpx.AsyncClient.post", new=mock_whisper_post):
+    with patch("httpx.AsyncClient.post", new=mock_voice_post):
         r_tr = client.post(
             "/api/voice/transcribe",
-            files={"file": ("audio.webm", b"WEBM_BYTES", "audio/webm")},
+            files={"file": ("audio.webm", b"\x1a\x45\xdf\xa3WEBM_BYTES", "audio/webm")},
             data={"language": "en"},
         )
     assert r_tr.status_code == 200, r_tr.text
@@ -80,46 +78,39 @@ def run_voice_pipeline_tests() -> None:
             assert kwargs.get("data", {}).get("language") == lang_code
             return _dummy_response(
                 200,
-                {"transcript": f"Sample {lang_code} grievance transcript", "language": lang_code},
+                {"ok": True, "raw_transcription": f"Sample {lang_code} grievance transcript", "grievance": {"city": "Nanded"}},
             )
 
         with patch("httpx.AsyncClient.post", new=mock_lang_whisper):
             r_lang = client.post(
                 "/api/voice/transcribe",
-                files={"file": ("audio.webm", b"WEBM_BYTES", "audio/webm")},
+                files={"file": ("audio.webm", b"\x1a\x45\xdf\xa3WEBM_BYTES", "audio/webm")},
                 data={"language": lang_code},
             )
         assert r_lang.status_code == 200, r_lang.text
         assert r_lang.json()["detectedLanguage"] == lang_code
 
     # 2A. Initial extraction: partial citizen & complaint details; optional email omitted/unclear shouldn't hide missing mandatory fields
-    async def mock_qwen_initial_post(self, url, **kwargs):
-        content = json.dumps(
-            {
-                "citizen": {
-                    "fullName": "Asha Shinde",
-                    "mobileNumber": "12345",  # Invalid -> flagged unclear & cleared
-                    "email": None,  # Optional -> must not block once mandatory fields complete
-                    "residentialAddress": None,
-                },
-                "complaint": {
-                    "title": "Water leak near Vazirabad",
-                    "description": "Drinking water pipe leaking near Vazirabad road since 3 days.",
-                    "category": "Water Supply",
-                    "subcategory": None,
-                    "locationAddress": "Opposite Vazirabad Bus Stop",
-                    "city": "Nanded",
-                    "area": None,
-                    "wardNumber": "Ward 4",
-                    "durationOfProblem": "3 days",
-                    "affectedCount": 20,
-                    "preferredDepartmentId": "invented-dept-id",  # Invalid -> cleared + unclear
-                },
-            }
-        )
-        return _dummy_response(200, {"message": {"content": content}})
+    async def mock_extract_initial_post(self, url, **kwargs):
+        return _dummy_response(200, {
+            "ok": True,
+            "validation": {"department_source": "csv_master", "valid": True},
+            "grievance": {
+                "citizen_name": 'Asha Shinde',
+                "phone_number": '12345',
+                "problem_summary": 'Water leak near Vazirabad',
+                "complaint_description": 'Drinking water pipe leaking near Vazirabad road since 3 days.',
+                "category": 'Water Supply',
+                "complete_location": 'Opposite Vazirabad Bus Stop',
+                "city": 'Nanded',
+                "ward_number": 'Ward 4',
+                "duration": '3 days',
+                "affected_people": 20,
+                "responsible_department_id": 'invented-dept-id',
+            },
+        })
 
-    with patch("httpx.AsyncClient.post", new=mock_qwen_initial_post):
+    with patch("httpx.AsyncClient.post", new=mock_extract_initial_post):
         r_ext_init = client.post(
             "/api/voice/extract",
             json={
@@ -134,49 +125,37 @@ def run_voice_pipeline_tests() -> None:
     assert init_data["citizenFields"]["mobileNumber"] is None
     assert set(init_data["missingFields"]) == {
         "mobileNumber",
-        "residentialAddress",
-        "area",
     }
     print("PASS 2A: Initial unregistered voice extraction validated & flagged missing mandatory fields")
 
     # 2B. Follow-up voice extraction: speaks ONLY missing fields (short transcript), MUST preserve valid description/name/city!
-    async def mock_qwen_followup_post(self, url, **kwargs):
+    async def mock_extract_followup_post(self, url, **kwargs):
         req_payload = kwargs.get("json", {})
-        user_msg = req_payload["messages"][1]["content"]
-        assert "mobileNumber" in user_msg and "area" in user_msg
+        assert url == "http://ai.test/api/extract-grievance"
+        assert set(req_payload) == {"text", "language", "previous_text"}
         # Simulate LLM even emitting an accidental title/name overwrite -> backend MUST preserve existing valid fields!
-        content = json.dumps(
-            {
-                "citizen": {
-                    "fullName": "Accidental Overwrite Name",
-                    "mobileNumber": "+91 98765 43210",
-                    "email": None,
-                    "residentialAddress": "Plot 14, Vazirabad Road, Nanded",
-                },
-                "complaint": {
-                    "title": None,
-                    "description": None,  # Short follow-up transcript must NOT overwrite existing description!
-                    "category": None,
-                    "subcategory": "Pipeline Leakage",
-                    "locationAddress": None,
-                    "city": "Wrong City Should Be Ignored",
-                    "area": "Vazirabad",
-                    "wardNumber": None,
-                    "durationOfProblem": None,
-                    "affectedCount": None,
-                    "preferredDepartmentId": "water-supply",
-                },
-            }
-        )
-        return _dummy_response(200, {"message": {"content": content}})
+        return _dummy_response(200, {
+            "ok": True,
+            "validation": {"department_source": "csv_master", "valid": True},
+            "grievance": {
+                "citizen_name": 'Accidental Overwrite Name',
+                "phone_number": '+91 98765 43210',
+                "residential_address": 'Plot 14, Vazirabad Road, Nanded',
+                "complaint_subcategory": 'Pipeline Leakage',
+                "city": 'Wrong City Should Be Ignored',
+                "area": 'Vazirabad',
+                "responsible_department_id": 'water-supply',
+            },
+        })
 
-    with patch("httpx.AsyncClient.post", new=mock_qwen_followup_post):
+    with patch("httpx.AsyncClient.post", new=mock_extract_followup_post):
         r_ext_followup = client.post(
             "/api/voice/extract",
             json={
-                "transcript": "My mobile is 9876543210, I live at Plot 14 Vazirabad Road, area Vazirabad.",
+                "transcript": "My mobile is 9876543210, the problem is in Vazirabad.",
                 "spokenLanguage": "en",
                 "existingCitizen": init_data["citizenFields"],
+                "previousText": init_data["complaintFields"]["description"],
                 "existingComplaint": init_data["complaintFields"],
                 "targetFields": init_data["missingFields"],
             },
@@ -191,40 +170,26 @@ def run_voice_pipeline_tests() -> None:
     assert f_data["complaintFields"]["city"] == "Nanded"
     # Newly extracted missing fields populated & normalized!
     assert f_data["citizenFields"]["mobileNumber"] == "9876543210"
-    assert f_data["citizenFields"]["residentialAddress"] == "Plot 14, Vazirabad Road, Nanded"
+    assert "residentialAddress" not in f_data["citizenFields"]
     assert f_data["complaintFields"]["category"] == "Water Supply"
     assert f_data["complaintFields"]["subcategory"] is None
-    assert f_data["complaintFields"]["area"] == "Vazirabad"
+    assert f_data["complaintFields"]["area"] is None
     print("PASS 2B: Follow-up extraction preserved existing valid fields & validated without optional email")
 
     # 2C. Explicit correction by voice (`overwriteFields`): replaces ONLY selected fields, preserves everything else!
-    async def mock_qwen_correction_post(self, url, **kwargs):
-        content = json.dumps(
-            {
-                "citizen": {
-                    "fullName": "Ignored Name",
-                    "mobileNumber": "9811122233",
-                    "email": None,
-                    "residentialAddress": None,
-                },
-                "complaint": {
-                    "title": None,
-                    "description": None,
-                    "category": None,
-                    "subcategory": None,
-                    "locationAddress": None,
-                    "city": "Pune",
-                    "area": "Ignored Area",
-                    "wardNumber": None,
-                    "durationOfProblem": None,
-                    "affectedCount": None,
-                    "preferredDepartmentId": None,
-                },
-            }
-        )
-        return _dummy_response(200, {"message": {"content": content}})
+    async def mock_extract_correction_post(self, url, **kwargs):
+        return _dummy_response(200, {
+            "ok": True,
+            "validation": {"department_source": "csv_master", "valid": True},
+            "grievance": {
+                "citizen_name": 'Ignored Name',
+                "phone_number": '9811122233',
+                "city": 'Pune',
+                "area": 'Ignored Area',
+            },
+        })
 
-    with patch("httpx.AsyncClient.post", new=mock_qwen_correction_post):
+    with patch("httpx.AsyncClient.post", new=mock_extract_correction_post):
         r_ext_corr = client.post(
             "/api/voice/extract",
             json={
@@ -242,7 +207,7 @@ def run_voice_pipeline_tests() -> None:
     assert c_data["citizenFields"]["mobileNumber"] == "9811122233"
     assert c_data["complaintFields"]["city"] == "Pune"
     assert c_data["citizenFields"]["fullName"] == "Asha Shinde"
-    assert c_data["complaintFields"]["area"] == "Vazirabad"
+    assert c_data["complaintFields"]["area"] is None
     print("PASS 2C: Explicit voice correction replaced targeted fields and preserved others")
 
     # 3. Authenticated citizen: citizenFields MUST remain null even if transcript mentions a name/mobile
@@ -260,29 +225,26 @@ def run_voice_pipeline_tests() -> None:
     fake_session = MagicMock(spec=AuthSession)
     app.dependency_overrides[get_optional_session_and_user] = lambda: (fake_session, fake_user)
 
-    async def mock_qwen_auth_post(self, url, **kwargs):
-        content = json.dumps(
-            {
-                "citizen": {
-                    "fullName": "Transcript Name Should Never Return",
-                    "mobileNumber": "9876543210",
-                    "email": "override@example.com",
-                    "residentialAddress": "Transcript Address",
-                },
-                "complaint": {
-                    "title": "Streetlight out",
-                    "description": "Streetlights in Shivaji Nagar have been off for 5 nights.",
-                    "locationAddress": "Main Chowk, Shivaji Nagar",
-                    "city": "Nanded",
-                    "area": "Shivaji Nagar",
-                    "durationOfProblem": "5 days",
-                    "preferredDepartmentId": "electricity",
-                },
-            }
-        )
-        return _dummy_response(200, {"message": {"content": content}})
+    async def mock_extract_auth_post(self, url, **kwargs):
+        return _dummy_response(200, {
+            "ok": True,
+            "validation": {"department_source": "csv_master", "valid": True},
+            "grievance": {
+                "citizen_name": 'Transcript Name Should Never Return',
+                "phone_number": '9876543210',
+                "email": 'override@example.com',
+                "residential_address": 'Transcript Address',
+                "problem_summary": 'Streetlight out',
+                "complaint_description": 'Streetlights in Shivaji Nagar have been off for 5 nights.',
+                "complete_location": 'Main Chowk, Shivaji Nagar',
+                "duration": '5 days',
+                "responsible_department_id": 'D005',
+                "responsible_department": 'Electricity Distribution Department',
+                "classification_status": 'classified',
+            },
+        })
 
-    with patch("httpx.AsyncClient.post", new=mock_qwen_auth_post):
+    with patch("httpx.AsyncClient.post", new=mock_extract_auth_post):
         r_ext_auth = client.post(
             "/api/voice/extract",
             json={"transcript": "Streetlights in Shivaji Nagar have been off for 5 nights.", "spokenLanguage": "en"},
@@ -297,7 +259,6 @@ def run_voice_pipeline_tests() -> None:
         "email": None,
         "age": None,
         "gender": None,
-        "residentialAddress": None,
     }
     assert ext_a["complaintFields"]["preferredDepartmentId"] == "electricity"
     print("PASS 3: Authenticated Qwen extraction never returns/overwrites citizen profile fields")
@@ -373,8 +334,8 @@ def run_voice_upload_tests() -> None:
     )
     assert r_empty.status_code == 422
 
-    # 5. Oversized upload (> 10 MB) rejected during streaming (413)
-    oversized = b"\x1a\x45\xdf\xa3" + (b"\x00" * (10 * 1024 * 1024 + 1024))
+    # 5. Oversized upload (> 15 MB) rejected during streaming (413)
+    oversized = b"\x1a\x45\xdf\xa3" + (b"\x00" * (15 * 1024 * 1024 + 1024))
     r_big = client.post(
         "/api/voice/upload",
         files={"file": ("huge.webm", oversized, "audio/webm")},

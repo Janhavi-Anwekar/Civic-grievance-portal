@@ -21,7 +21,6 @@ def valid_payload() -> dict:
             "email": "citizen@example.com",
             "age": 34,
             "gender": "male",
-            "residentialAddress": "Flat 204, Sahyadri Colony, Ward 12, Nanded",
             "preferredLanguage": "en",
         },
         "title": "Water pipeline leakage near colony gate",
@@ -104,9 +103,9 @@ def test_validation_and_persistence_mocked() -> None:
     assert "residentialAddress" not in data
     assert "email" not in data
 
-    # Missing required fields (location city) -> 422
+    # Missing required fields (complaint address) -> 422
     p_missing = valid_payload()
-    del p_missing["location"]["city"]
+    del p_missing["location"]["address"]
     assert client.post("/api/complaints/submit", json=p_missing).status_code == 422
 
     # Guest initiation validation: missing name, invalid phone, invalid email -> 422
@@ -114,6 +113,11 @@ def test_validation_and_persistence_mocked() -> None:
     p_guest_missing["idempotencyKey"] = "idem-test-123456"
     del p_guest_missing["citizenSnapshot"]["fullName"]
     assert client.post("/api/complaints/guest/initiate", json=p_guest_missing).status_code == 422
+
+    for method in ("voice", "text"):
+        draft = {**valid_payload(), "inputMethod": method, "idempotencyKey": "idem-test-123456"}
+        del draft["location"]["address"]
+        assert client.post("/api/complaints/guest/initiate", json=draft).status_code == 422
 
     # Invalid phone
     p_phone = valid_payload()
@@ -139,6 +143,7 @@ def test_validation_and_persistence_mocked() -> None:
                        {"category": "Water Supply", "subcategory": "Pipeline Leakage"},
                        {"category": None, "subcategory": None}):
             payload = {**valid_payload(), "idempotencyKey": "idem-test-123456", **fields}
+            payload["location"] = {"address": "Main Gate, Nanded"}
             response = client.post("/api/complaints/guest/initiate", json=payload)
             assert response.status_code == 200, response.text
             submitted = initiate.call_args.args[2]

@@ -62,7 +62,6 @@ export interface CitizenSnapshot {
   email?: string;
   age?: number;
   gender?: GenderOption;
-  residentialAddress: string;
   preferredLanguage: LanguageCode;
 }
 
@@ -77,8 +76,8 @@ export interface ComplaintSubmissionAck {
 
 export interface ComplaintLocation {
   address: string;
-  city: string;
-  area: string;
+  city?: string;
+  area?: string;
   wardNumber?: string;
 }
 
