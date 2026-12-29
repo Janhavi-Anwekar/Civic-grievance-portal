@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { setPortalLanguage } from '../i18n';
+import { setCsrfToken } from '../services/apiClient';
 import { authService } from '../services/authService';
 import { complaintService } from '../services/complaintService';
 import { notificationService } from '../services/notificationService';
@@ -19,6 +20,7 @@ interface AppContextValue {
   changeLanguage: (lang: LanguageCode) => void;
   user: UserProfile | null;
   authLoading: boolean;
+  staffSessionEnded: boolean;
   setAuthenticatedSession: (profile: UserProfile) => Promise<void>;
   updateProfile: (updates: {
     fullName?: string;
@@ -55,6 +57,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notifications, setNotifications] = useState<AppNotification[]>(() =>
     notificationService.getInitial()
   );
+
+  const [staffSessionEnded, setStaffSessionEnded] = useState(false);
+  useEffect(() => {
+    const onSessionEnded = () => {
+      if (user?.role !== 'admin' && user?.role !== 'officer') return;
+      setCsrfToken(null);
+      setStaffSessionEnded(true);
+      setUser(null);
+      setComplaints([]);
+    };
+    window.addEventListener('jansetu:staff-session-ended', onSessionEnded);
+    return () => window.removeEventListener('jansetu:staff-session-ended', onSessionEnded);
+  }, [user]);
 
   const language = (i18n.language as LanguageCode) || 'en';
 
@@ -106,6 +121,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setAuthenticatedSession = async (profile: UserProfile) => {
+    setStaffSessionEnded(false);
     setUser(profile);
     setPortalLanguage(profile.preferredLanguage);
     await loadComplaintsForUser(profile);
@@ -210,6 +226,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         changeLanguage,
         user,
         authLoading,
+        staffSessionEnded,
         setAuthenticatedSession,
         updateProfile,
         logout,

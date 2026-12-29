@@ -30,12 +30,13 @@ def create_complaint_for_user(
     complaint_id: str,
     idempotency_key: Optional[str] = None,
 ) -> Complaint:
-    assigned_department = payload.preferredDepartmentId or "grievance-coordination"
+    assigned_department = payload.preferredDepartmentId if payload.preferredDepartmentId in OFFICIAL_IDS else None
     complaint = Complaint(
         complaint_id=complaint_id,
         user_id=user_id,
         title=payload.title,
         description=payload.description,
+        category_id=payload.categoryId,
         category=payload.category,
         subcategory=payload.subcategory,
         department_id=assigned_department,

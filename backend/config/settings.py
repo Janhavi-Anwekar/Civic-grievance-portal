@@ -66,6 +66,14 @@ class Settings(BaseSettings):
     qwen_model: str = "qwen3.5:4b"
     ai_request_timeout_seconds: int = 45
 
+    historical_dev_mode: bool = Field(default=False, validation_alias="GRIEVANCE_AI_HISTORICAL_DEV_MODE")
+    historical_sync_key: Optional[SecretStr] = Field(default=None, validation_alias="GRIEVANCE_AI_HISTORICAL_SYNC_KEY")
+    historical_retrieval_key: Optional[SecretStr] = Field(default=None, validation_alias="GRIEVANCE_AI_HISTORICAL_RETRIEVAL_KEY")
+    rag_retrieval_key: Optional[SecretStr] = Field(default=None, validation_alias="GRIEVANCE_AI_RAG_RETRIEVAL_KEY")
+    rag_retrieval_timeout_seconds: float = Field(default=8, gt=0, le=60)
+    rag_sync_key: Optional[SecretStr] = Field(default=None, validation_alias="GRIEVANCE_AI_RAG_SYNC_KEY")
+    rag_connect_timeout_seconds: float = Field(default=5, gt=0)
+    rag_read_timeout_seconds: float = Field(default=30, gt=0)
     ai_base_url: Optional[str] = None
     ai_api_key: Optional[SecretStr] = None
     ai_connect_timeout_seconds: float = Field(default=10, gt=0)

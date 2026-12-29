@@ -55,12 +55,27 @@ def run_voice_pipeline_tests() -> None:
     app.dependency_overrides[get_settings] = lambda: configured
     app.dependency_overrides[get_optional_session_and_user] = lambda: None
 
+    water = {
+        "category_id": "0007", "category": "Water Supply",
+        "complaint_subcategory": "Pipeline Leakage",
+        "responsible_department_id": "D002",
+        "responsible_department": "Water Supply Department",
+    }
+    power = {
+        "category_id": "CAT-005", "category": "Electricity",
+        "complaint_subcategory": "Power outage",
+        "responsible_department_id": "D005",
+        "responsible_department": "Electricity Distribution Department",
+    }
+    validation = {"department_source": "csv_master", "valid": True}
+
     async def mock_voice_post(self, url, **kwargs):
         assert url == "http://ai.test/api/voice-grievance"
         assert set(kwargs["files"]) == {"audio"}
         return _dummy_response(
             200,
-            {"ok": True, "raw_transcription": "Drinking water pipe leak at Vazirabad Nanded since 3 days", "grievance": {"category": "Water Supply"}},
+            {"ok": True, "raw_transcription": "Drinking water pipe leak at Vazirabad Nanded since 3 days", "validation": validation,
+             "grievance": {**water, "classification_status": "classified", "citizen_name": "Test Citizen"}},
         )
 
     with patch("httpx.AsyncClient.post", new=mock_voice_post):
@@ -71,6 +86,44 @@ def run_voice_pipeline_tests() -> None:
         )
     assert r_tr.status_code == 200, r_tr.text
     assert r_tr.json()["transcript"].startswith("Drinking water pipe leak")
+
+    initial = r_tr.json()["extraction"]
+    assert initial["grievance"] == water
+    assert initial["complaintFields"]["officialDepartmentId"] == "D002"
+
+    def extract(classification, **context):
+        response = _dummy_response(200, {
+            "ok": True, "validation": validation,
+            "grievance": {"classification_status": "classified", **classification},
+        })
+        with patch("httpx.AsyncClient.post", return_value=response):
+            result = client.post("/api/voice/extract", json={
+                "transcript": "Correction to the reported issue.", **context,
+            })
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    assert extract(water)["grievance"] == water
+    manual = extract(power, existingComplaint={"preferredDepartmentId": "pwd"})
+    assert manual["complaintFields"]["preferredDepartmentId"] == "pwd"
+    for partial in ({"category": "Unknown"}, {"category_id": None, "responsible_department_id": None}):
+        result = extract(partial)
+        assert result["grievance"]["category_id"] is None
+        assert result["grievance"]["responsible_department_id"] is None
+        assert result["complaintFields"]["officialDepartmentId"] is None
+    assert extract({**water, "category_id": 42})["grievance"]["category_id"] == 42
+    prior = {"existingComplaint": initial["complaintFields"], "previousText": "Water pipe leak."}
+    for correction in ({}, {"targetFields": ["category"], "overwriteFields": ["category"]}):
+        corrected = extract(power, **prior, **correction)
+        assert corrected["grievance"] == power
+        fields = corrected["complaintFields"]
+        assert (fields["category"], fields["subcategory"]) == ("Electricity", "Power outage")
+        assert (fields["preferredDepartmentId"], fields["officialDepartmentId"]) == ("electricity", "D005")
+    unresolved = extract({**power, "responsible_department_id": None}, **prior, overwriteFields=["description"])
+    assert unresolved["complaintFields"]["officialDepartmentId"] is None
+    assert "preferredDepartmentId" in unresolved["updatedFields"]
+    assert extract(power, **prior, overwriteFields=["mobileNumber"])["complaintFields"]["officialDepartmentId"] == "D002"
+    print("PASS classification serialization, nullable IDs, follow-up and correction routing")
 
     # Verify Hindi & Marathi spoken languages are forwarded explicitly to Whisper
     for lang_code in ("hi", "mr"):

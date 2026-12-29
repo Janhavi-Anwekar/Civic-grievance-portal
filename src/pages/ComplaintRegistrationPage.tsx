@@ -26,6 +26,7 @@ import {
   ComplaintApiError,
   complaintService,
 } from '../services/complaintService';
+import { apiFetch } from '../services/apiClient';
 import type { VoiceExtractResult } from '../services/voiceService';
 import type { LanguageCode } from '../types/common';
 import type { Complaint, ComplaintAttachment } from '../types/complaint';
@@ -95,6 +96,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
   const [inputLanguage, setInputLanguage] = useState<LanguageCode>(language);
   const { t } = useTranslation(undefined, { lng: step === 'review' ? inputLanguage : language });
   const [title, setTitle] = useState('');
+  const [categoryId, setCategoryId] = useState<string>();
   const [category, setCategory] = useState('');
   const [subcategory, setSubcategory] = useState('');
   const [description, setDescription] = useState(
@@ -257,10 +259,59 @@ export const ComplaintRegistrationPage: React.FC = () => {
     overwriteFields,
   });
 
+  const [routing, setRouting] = useState<'idle' | 'loading' | 'manual' | 'suggested'>('idle');
+  const request = React.useRef<AbortController | null>(null);
+  const originalDepartment = React.useRef('');
+  useEffect(() => () => request.current?.abort(), []);
+
+  const stopRouting = () => {
+    request.current?.abort();
+    request.current = null;
+    setRouting('idle');
+  };
+
+  const resetSuggestion = () => {
+    if (routing === 'suggested') {
+      setCategoryId(undefined);
+      setCategory('');
+      setSubcategory('');
+      setPreferredDepartmentId(originalDepartment.current);
+    }
+    stopRouting();
+  };
+
+  const suggestRouting = () => {
+    if (inputMethod !== 'text' || routing !== 'idle' || category.trim() || subcategory.trim()) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setRouting('loading');
+    apiFetch<{ categoryId: string; category: string; subcategory: string; preferredDepartmentId: string } | null>(
+      '/api/complaints/classify-text', {
+        method: 'POST', signal: controller.signal,
+        body: JSON.stringify({ description: description.trim(), inputLanguage }),
+      }
+    ).then(suggestion => {
+      if (controller.signal.aborted) return;
+      if (!suggestion || (preferredDepartmentId && preferredDepartmentId !== suggestion.preferredDepartmentId)) {
+        setRouting('manual');
+        return;
+      }
+      originalDepartment.current = preferredDepartmentId;
+      setCategoryId(suggestion.categoryId);
+      setCategory(suggestion.category);
+      setSubcategory(suggestion.subcategory);
+      setPreferredDepartmentId(suggestion.preferredDepartmentId);
+      setRouting('suggested');
+    }).catch(() => {
+      if (!controller.signal.aborted) setRouting('manual');
+    });
+  };
+
   const handleProceedToReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (validateForm()) {
       setSubmitError('');
+      suggestRouting();
       setStep('review');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -278,6 +329,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
           preferredLanguage,
         },
     title: title.trim() || undefined,
+    categoryId,
     category: category.trim() || undefined,
     subcategory: subcategory.trim() || undefined,
     description: description.trim(),
@@ -313,6 +365,12 @@ export const ComplaintRegistrationPage: React.FC = () => {
     if (!validateForm()) {
       setIsEditingReview(true);
       setSubmitError(t('complaintForm.missingExtractedTitle'));
+      return;
+    }
+    if (routing === 'loading') return;
+    if (isEditingReview && inputMethod === 'text' && routing === 'idle' && !category.trim() && !subcategory.trim()) {
+      setIsEditingReview(false);
+      suggestRouting();
       return;
     }
     setIsSubmitting(true);
@@ -417,8 +475,20 @@ export const ComplaintRegistrationPage: React.FC = () => {
 
     if (complaintFields.title) setTitle(complaintFields.title);
     if (complaintFields.description) setDescription(complaintFields.description);
-    if (complaintFields.category) setCategory(complaintFields.category);
-    if (complaintFields.subcategory) setSubcategory(complaintFields.subcategory);
+    if (extracted.updatedFields?.some(field => field === 'category' || field === 'subcategory')) {
+      if (categoryId && !complaintFields.preferredDepartmentId) setPreferredDepartmentId('');
+      const classification = extracted.grievance;
+      const id = classification?.category_id;
+      const matches = classification?.category === complaintFields.category &&
+        classification?.complaint_subcategory === complaintFields.subcategory;
+      setCategoryId(matches && typeof id === 'string' && /^C[0-9]{3}$/.test(id) ? id : undefined);
+    }
+    if (complaintFields.category || extracted.updatedFields?.includes('category')) {
+      setCategory(complaintFields.category ?? '');
+    }
+    if (complaintFields.subcategory || extracted.updatedFields?.includes('subcategory')) {
+      setSubcategory(complaintFields.subcategory ?? '');
+    }
     if (complaintFields.locationAddress) {
       setComplaintLocation(complaintFields.locationAddress);
     }
@@ -428,8 +498,8 @@ export const ComplaintRegistrationPage: React.FC = () => {
     if (complaintFields.affectedCount) {
       setAffectedCount(String(complaintFields.affectedCount));
     }
-    if (complaintFields.preferredDepartmentId) {
-      setPreferredDepartmentId(complaintFields.preferredDepartmentId);
+    if (complaintFields.preferredDepartmentId || extracted.updatedFields?.includes('preferredDepartmentId')) {
+      setPreferredDepartmentId(complaintFields.preferredDepartmentId ?? '');
     }
 
     setMissingVoiceFields(missingFields);
@@ -462,8 +532,17 @@ export const ComplaintRegistrationPage: React.FC = () => {
     return missingVoiceFields.includes(field) ? 'border-amber-400 bg-amber-50/40' : 'border-slate-300';
   };
 
+  const clearClassificationIds = () => {
+    stopRouting();
+    setCategoryId(undefined);
+    if (categoryId || (category && subcategory)) setPreferredDepartmentId('');
+  };
+
   const resetFormForNew = () => {
+    stopRouting();
+    setPreferredDepartmentId('');
     setTitle('');
+    setCategoryId(undefined);
     setCategory('');
     setSubcategory('');
     setDescription('');
@@ -542,7 +621,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 {t('complaintForm.success.assignedNote')}
               </p>
               <p className="mt-1 text-sm font-semibold text-slate-800">
-                {assignedDept ? assignedDept.name[language] : t('complaintForm.letAiDecide')}
+                {assignedDept?.name[language] ?? t('common.pendingAssignment')}
               </p>
             </div>
             {ackMessage && (
@@ -1417,7 +1496,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   <select
                     id="cf-input-lang"
                     value={inputLanguage}
-                    onChange={(e) => setInputLanguage(e.target.value as LanguageCode)}
+                    onChange={(e) => { resetSuggestion(); setInputLanguage(e.target.value as LanguageCode); }}
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none"
                   >
                     <option value="en">English</option>
@@ -1437,7 +1516,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   <select
                     id="cf-dept"
                     value={preferredDepartmentId}
-                    onChange={(e) => setPreferredDepartmentId(e.target.value)}
+                    onChange={(e) => { resetSuggestion(); setPreferredDepartmentId(e.target.value); }}
                     className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-[#0D7A6F] focus:outline-none"
                   >
                     <option value="">{t('complaintForm.letAiDecide')}</option>
@@ -1476,6 +1555,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     type="text"
                     value={category}
                     onChange={(e) => {
+                      clearClassificationIds();
                       setCategory(e.target.value);
                       setMissingVoiceFields((prev) => prev.filter((f) => f !== 'category'));
                     }}
@@ -1498,6 +1578,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     type="text"
                     value={subcategory}
                     onChange={(e) => {
+                      clearClassificationIds();
                       setSubcategory(e.target.value);
                       setMissingVoiceFields((prev) => prev.filter((f) => f !== 'subcategory'));
                     }}
@@ -1521,6 +1602,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                   rows={5}
                   value={description}
                   onChange={(e) => {
+                    resetSuggestion();
                     setDescription(e.target.value);
                     setMissingVoiceFields((prev) => prev.filter((f) => f !== 'description'));
                   }}
@@ -1687,10 +1769,12 @@ export const ComplaintRegistrationPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                if (routing === 'loading') stopRouting();
                 if (isEditingReview) {
                   if (validateForm()) {
                     setSubmitError('');
                     setIsEditingReview(false);
+                    suggestRouting();
                   }
                 } else {
                   setIsEditingReview(true);
@@ -1704,6 +1788,20 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 : t('complaintForm.reviewEditToggle')}
             </button>
           </div>
+
+          {inputMethod === 'text' && routing !== 'idle' && (
+            <div role="status" className="mt-4 text-sm text-slate-700">
+              {routing === 'loading' ? (
+                <>
+                  <span>{t('complaintForm.classifying')}</span>{' '}
+                  <button type="button" className="font-semibold text-teal-800 underline"
+                    onClick={() => { stopRouting(); setRouting('manual'); }}>
+                    {t('complaintForm.skipClassification')}
+                  </button>
+                </>
+              ) : t(routing === 'manual' ? 'complaintForm.manualClassification' : 'complaintForm.suggestedClassification')}
+            </div>
+          )}
 
           <div className="mt-6 space-y-5">
             <div className="rounded-xl border border-slate-200 bg-[#F6F8FB] p-4">
@@ -1853,7 +1951,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     </label>
                     <select
                       value={preferredDepartmentId}
-                      onChange={(e) => setPreferredDepartmentId(e.target.value)}
+                      onChange={(e) => { resetSuggestion(); setPreferredDepartmentId(e.target.value); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     >
                       <option value="">{t('complaintForm.letAiDecide')}</option>
@@ -1871,7 +1969,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <input
                       type="text"
                       value={category}
-                      onChange={(e) => setCategory(e.target.value)}
+                      onChange={(e) => { clearClassificationIds(); setCategory(e.target.value); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     />
                     {errors.category && (
@@ -1885,7 +1983,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <input
                       type="text"
                       value={subcategory}
-                      onChange={(e) => setSubcategory(e.target.value)}
+                      onChange={(e) => { clearClassificationIds(); setSubcategory(e.target.value); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     />
                     {errors.subcategory && (
@@ -1899,7 +1997,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <textarea
                       rows={4}
                       value={description}
-                      onChange={(e) => setDescription(e.target.value)}
+                      onChange={(e) => { resetSuggestion(); setDescription(e.target.value); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     />
                     {errors.description && (
@@ -2091,6 +2189,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
               disabled={isSubmitting}
               onClick={() => {
                 setSubmitError('');
+                if (routing === 'loading') stopRouting();
                 setIsEditingReview(false);
                 setIdempotencyKey(createDraftIdempotencyKey());
                 setStep('form');
@@ -2105,7 +2204,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
             <button
               translate="no"
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || routing === 'loading'}
               onClick={handleConfirmSubmit}
               className="inline-flex items-center gap-2 rounded-xl bg-[#0D7A6F] px-6 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095d54] disabled:cursor-not-allowed disabled:opacity-60"
             >

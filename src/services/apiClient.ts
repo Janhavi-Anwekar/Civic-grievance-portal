@@ -74,6 +74,7 @@ export async function apiFetch<T>(
     headers.set('X-CSRF-Token', inMemoryCsrfToken);
   }
 
+  const requestSession = inMemoryCsrfToken;
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -89,6 +90,12 @@ export async function apiFetch<T>(
   }
 
   if (!response.ok) {
+    // Ignore stale responses after sign-in and ordinary failed authentication attempts.
+    if (response.status === 401 && requestSession && requestSession === inMemoryCsrfToken &&
+        /^\/api\/(admin|officer|staff)\//.test(path) &&
+        !/^\/api\/staff\/(login|enroll)(?:[/?]|$)/.test(path)) {
+      window.dispatchEvent(new Event('jansetu:staff-session-ended'));
+    }
     let messages: string[] = [];
     try {
       const body = (await response.json()) as { detail?: unknown };

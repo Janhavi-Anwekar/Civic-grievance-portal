@@ -403,7 +403,7 @@ export const UserProfilePage: React.FC = () => {
                             </span>
                           </td>
                           <td className="px-3 py-3.5 text-slate-700">
-                            {dept?.name[language] ?? t('common.notSpecified')}
+                            {dept?.name[language] ?? (c.departmentId === 'women-child-development' ? t('staff.women') : t('common.pendingAssignment'))}
                           </td>
                           <td className="px-3 py-3.5 text-slate-600">
                             {new Date(c.registeredAt).toLocaleDateString()}
@@ -456,7 +456,7 @@ export const UserProfilePage: React.FC = () => {
                         {displayTitle}
                       </h3>
                       <p className="mt-1 text-xs text-slate-600">
-                        {dept?.name[language]} · {c.subcategory[language]}
+                        {dept?.name[language] ?? (c.departmentId === 'women-child-development' ? t('staff.women') : t('common.pendingAssignment'))} · {c.subcategory[language]}
                       </p>
                       <div className="mt-3 flex items-center justify-between text-[11px] text-slate-500">
                         <span>

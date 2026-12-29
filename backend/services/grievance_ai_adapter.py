@@ -3,12 +3,13 @@ import re
 from pathlib import Path
 
 import httpx
+from pydantic import ValidationError
 from fastapi import HTTPException, UploadFile
 
 from config.settings import Settings
 from schemas.complaint import LanguageCode
 from schemas.voice import (
-    KNOWN_DEPARTMENT_IDS, VoiceContext, VoiceExtractRequest,
+    GrievanceClassification, KNOWN_DEPARTMENT_IDS, VoiceContext, VoiceExtractRequest,
     VoiceExtractResponse, VoiceTranscribeResponse,
 )
 from services.department_ids import DEPARTMENTS, OFFICIAL_IDS
@@ -78,6 +79,7 @@ def map_grievance_fields(data: dict, authenticated: bool) -> dict:
                      "email": "email",
                      "age": "age", "gender": "gender"}
     keys = set(names.values()) | set(citizen_names.values()) | {"affected_people", "location_landmark"}
+    keys.update(GrievanceClassification.model_fields)
     if not keys.intersection(g) or any(
         g.get(k) is not None and type(g[k]) not in (str, int) for k in keys
     ):
@@ -100,13 +102,42 @@ def map_grievance_fields(data: dict, authenticated: bool) -> dict:
 
 def _extract(data: dict, transcript: str, context: VoiceContext,
              authenticated: bool) -> VoiceExtractResponse:
+    mapped = map_grievance_fields(data, authenticated)
+    try:
+        grievance = GrievanceClassification.model_validate(data["grievance"])
+    except ValidationError:
+        raise HTTPException(502, INVALID) from None
+
+    # A reclassification replaces the linked fields together. An unrelated
+    # selective correction (e.g. phone only) must not change routing.
+    existing = context.existingComplaint
+    selected = set(context.targetFields or []) | set(context.overwriteFields or [])
+    linked = {"category", "subcategory", "preferredDepartmentId"}
+    reclassifying = selected & (linked | {"description"} | GrievanceClassification.model_fields.keys())
+    refresh = (
+        existing is not None
+        and (bool(reclassifying) or (not selected and bool(context.previousText)))
+        and (bool(grievance.category or grievance.complaint_subcategory)
+             or data["grievance"].get("classification_status") in ("classified", "unresolved")
+             or (bool(reclassifying) and bool(grievance.model_fields_set)))
+    )
+    overwrite = context.overwriteFields
+    if refresh:
+        existing = existing.model_copy(update=dict.fromkeys(linked))
+        overwrite = sorted(linked.union(overwrite or []))
+
     result = validate_and_normalize_extraction(
-        raw_extracted=map_grievance_fields(data, authenticated),
+        raw_extracted=mapped,
         transcript=transcript, is_authenticated=authenticated,
         existing_citizen=None if authenticated else context.existingCitizen,
-        existing_complaint=context.existingComplaint,
-        target_fields=context.targetFields, overwrite_fields=context.overwriteFields,
+        existing_complaint=existing,
+        target_fields=context.targetFields, overwrite_fields=overwrite,
     )
+    result.grievance = grievance
+    if refresh:
+        for field in sorted(linked):
+            if getattr(context.existingComplaint, field) and not getattr(result.complaintFields, field):
+                result.updatedFields.append(field)
     result.complaintFields.officialDepartmentId = OFFICIAL_IDS.get(
         result.complaintFields.preferredDepartmentId or ""
     )

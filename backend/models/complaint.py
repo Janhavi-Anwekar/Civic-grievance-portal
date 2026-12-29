@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import uuid
+import sqlalchemy as sa
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -18,12 +19,21 @@ class Complaint(Base):
     )
     title: Mapped[str | None] = mapped_column(String(200), nullable=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
+    category_id: Mapped[str | None] = mapped_column(
+        String(4),
+        ForeignKey("categories.category_id", name="fk_complaints_category_id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     category: Mapped[str | None] = mapped_column(String(120), nullable=True)
     subcategory: Mapped[str | None] = mapped_column(String(120), nullable=True)
     department_id: Mapped[str | None] = mapped_column(
         String(64), nullable=True, index=True
     )
-    official_department_id: Mapped[str | None] = mapped_column(String(4), nullable=True)
+    official_department_id: Mapped[str | None] = mapped_column(
+        String(4),
+        ForeignKey("departments.department_id", name="fk_complaints_official_department_id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     location_address: Mapped[str] = mapped_column(String(200), nullable=False)
     location_city: Mapped[str] = mapped_column(String(100), nullable=False)
     location_area: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -40,6 +50,12 @@ class Complaint(Base):
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="submitted"
     )
+    assigned_officer_id = sa.Column(sa.UUID, sa.ForeignKey("officers.officer_id"))
+    assigned_at = sa.Column(sa.DateTime(timezone=True))
+    resolved_at = sa.Column(sa.DateTime(timezone=True))
+    transfer_requested = sa.Column(sa.Boolean, server_default=sa.false(), nullable=False)
+    evidence = relationship("Evidence", lazy="selectin", order_by="Evidence.id")
+    assigned_officer = relationship("Officer")
     officer_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

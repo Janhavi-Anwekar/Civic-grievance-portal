@@ -204,7 +204,7 @@ def start_citizen_registration(
     payload: RegisterStartRequest,
 ) -> OtpDispatchResponse:
     existing = auth_repository.get_registered_user_by_mobile(db, payload.mobileNumber)
-    if existing is not None and existing.is_mobile_verified:
+    if existing is not None and (existing.role != "citizen" or existing.is_mobile_verified):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This mobile number is already registered. Please log in.",
@@ -217,7 +217,7 @@ def start_citizen_registration(
         if email_owner is not None and (
             existing is None or email_owner.user_id != existing.user_id
         ):
-            if email_owner.is_mobile_verified:
+            if email_owner.role != "citizen" or email_owner.is_mobile_verified:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="This email address is already registered to another account.",
@@ -323,7 +323,8 @@ def _create_user_session(
     raw_token = generate_session_token()
     token_hash = hash_session_token(raw_token)
     csrf_token = generate_csrf_token()
-    expires_at = now + timedelta(minutes=settings.session_ttl_minutes)
+    ttl = settings.session_ttl_minutes
+    expires_at = now + timedelta(minutes=ttl if user.role == "citizen" else min(ttl, 60))
 
     session = auth_repository.create_auth_session(
         db,
@@ -352,6 +353,8 @@ def verify_registration_otp(
     payload: VerifyOtpRequest,
 ) -> tuple[str, AuthSession, AuthSessionResponse]:
     user = auth_repository.get_registered_user_by_mobile(db, payload.mobileNumber)
+    if user and user.role != "citizen":
+        raise HTTPException(403, "Staff must use staff sign-in.")
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -383,6 +386,8 @@ def resend_otp(
     payload: ResendOtpRequest,
 ) -> OtpDispatchResponse:
     user = auth_repository.get_registered_user_by_mobile(db, payload.mobileNumber)
+    if user and user.role != "citizen":
+        raise HTTPException(403, "Staff must use staff sign-in.")
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -423,6 +428,8 @@ def request_login_otp(
     _check_brute_force_lock(db, rate_key, now)
 
     user = auth_repository.get_registered_user_by_mobile(db, payload.mobileNumber)
+    if user and user.role != "citizen":
+        raise HTTPException(403, "Staff must use staff sign-in.")
     if user is None or not user.is_mobile_verified:
         _record_failed_attempt(
             db,
@@ -462,6 +469,8 @@ def verify_login_otp(
     _check_brute_force_lock(db, rate_key, now)
 
     user = auth_repository.get_registered_user_by_mobile(db, payload.mobileNumber)
+    if user and user.role != "citizen":
+        raise HTTPException(403, "Staff must use staff sign-in.")
     if user is None or not user.is_mobile_verified or not user.is_active:
         _record_failed_attempt(
             db,

@@ -77,7 +77,19 @@ class VoiceExtractRequest(VoiceContext):
         return value
 
 
+class GrievanceClassification(BaseModel):
+    model_config = {"strict": True}
+
+    # Only expose classification metadata, never the entire upstream citizen record.
+    category_id: str | int | None = None
+    category: str | None = None
+    complaint_subcategory: str | None = None
+    responsible_department_id: str | int | None = None
+    responsible_department: str | None = None
+
+
 class VoiceExtractResponse(BaseModel):
+    grievance: GrievanceClassification | None = None
     citizenFields: ExtractedCitizenFields
     complaintFields: ExtractedComplaintFields
     missingFields: list[str]

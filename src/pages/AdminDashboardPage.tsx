@@ -1,3 +1,4 @@
+import { StaffManagement, Directory, type Department } from '../components/StaffTools';
 import React, { useEffect, useState } from 'react';
 import { Building2, Layers, Shield, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -5,7 +6,7 @@ import { Link } from 'react-router-dom';
 import { ErrorState, LoadingState } from '../components/CommonStates';
 import { useApp } from '../context/AppContext';
 import { DEPARTMENTS } from '../mock-data/departments';
-import { ApiError } from '../services/apiClient';
+import { ApiError, apiFetch } from '../services/apiClient';
 import { complaintService } from '../services/complaintService';
 import type { UserProfile } from '../types/user';
 
@@ -13,14 +14,20 @@ type AdminTab = 'overview' | 'users' | 'departments' | 'categories';
 
 export const AdminDashboardPage: React.FC = () => {
   const { t } = useTranslation();
-  const { user, authLoading, language, complaints } = useApp();
+  const { user, authLoading, staffSessionEnded, language, complaints } = useApp();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [registeredUsers, setRegisteredUsers] = useState<UserProfile[]>([]);
+  const [version, setVersion] = useState(0);
+  const [directory, setDirectory] = useState<Department[]>([]);
+  const updated = () => setVersion(n => n + 1);
   const [usersError, setUsersError] = useState('');
 
   useEffect(() => {
     if (!user || user.role !== 'admin') return;
     let active = true;
+    apiFetch<Department[]>('/api/staff/directory')
+      .then(data => { if (active) setDirectory(data); })
+      .catch(() => { if (active) setUsersError(t('staff.error')); });
     complaintService
       .fetchAdminUsers()
       .then((list) => {
@@ -35,7 +42,7 @@ export const AdminDashboardPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, version, t]);
 
   if (authLoading) {
     return (
@@ -53,10 +60,10 @@ export const AdminDashboardPage: React.FC = () => {
           <h1 className="mt-3 text-xl font-bold text-[#0F2942]">
             {t('admin.title')}
           </h1>
-          <p className="mt-2 text-sm text-slate-600">{t('admin.authRequiredDesc')}</p>
+          <p className="mt-2 text-sm text-slate-600">{t(staffSessionEnded ? 'staff.sessionEnded' : 'admin.authRequiredDesc')}</p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
-              to="/login"
+              to="/staff"
               className="rounded-xl bg-[#0F2942] px-5 py-2.5 text-sm font-semibold text-white"
             >
               {t('nav.login')}
@@ -102,6 +109,7 @@ export const AdminDashboardPage: React.FC = () => {
       )}
 
       <div className="mt-6">
+        {activeTab === 'overview' && <StaffManagement updated={updated} />}
         {activeTab === 'overview' && (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -120,7 +128,7 @@ export const AdminDashboardPage: React.FC = () => {
                   <Building2 className="h-4 w-4 text-[#0D7A6F]" aria-hidden="true" />
                 </div>
                 <p className="mt-2 text-2xl font-bold text-[#0D7A6F]">
-                  {DEPARTMENTS.length}
+                  {directory.length}
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -205,27 +213,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         )}
 
-        {activeTab === 'departments' && (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {DEPARTMENTS.map((d) => (
-              <Link
-                key={d.id}
-                to={`/departments/${d.id}`}
-                className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs hover:border-[#0D7A6F]"
-              >
-                <p className="font-mono text-[11px] font-semibold text-slate-500">
-                  #{d.number} · {d.code}
-                </p>
-                <h3 className="mt-1 text-sm font-bold text-[#0F2942]">
-                  {d.name[language]}
-                </h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  {d.contactPlaceholder.phone}
-                </p>
-              </Link>
-            ))}
-          </div>
-        )}
+        {activeTab === 'departments' && <Directory rows={directory} updated={updated} />}
 
         {activeTab === 'categories' && (
           <div className="space-y-3">

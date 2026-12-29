@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
+import secrets
+import uuid
+import pyotp
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -10,6 +13,8 @@ from sqlalchemy import text
 from config.settings import Settings, get_settings
 from db.session import get_session_factory
 from main import app
+from models.staff import Officer, Staff
+from services.staff import invite
 from models.auth import AuthRateLimit, AuthSession, OtpVerification
 from models.complaint import Complaint
 from models.user import User
@@ -54,6 +59,8 @@ def _cleanup_test_data() -> None:
             db.query(OtpVerification).filter(
                 OtpVerification.mobile_number.in_(TEST_NUMBERS)
             ).delete(synchronize_session=False)
+            db.query(Officer).filter(Officer.user_id.in_(user_ids)).delete(synchronize_session=False)
+            db.query(Staff).filter(Staff.user_id.in_(user_ids)).delete(synchronize_session=False)
             db.query(User).filter(User.user_id.in_(user_ids)).delete(
                 synchronize_session=False
             )
@@ -66,7 +73,7 @@ def _cleanup_test_data() -> None:
         db.close()
 
 
-def _create_verified_staff(mobile: str, role: str, dept: str | None, name: str) -> None:
+def _create_verified_staff(mobile: str, role: str, dept: str | None, name: str) -> TestClient:
     SessionLocal = get_session_factory()
     db = SessionLocal()
     try:
@@ -84,7 +91,23 @@ def _create_verified_staff(mobile: str, role: str, dept: str | None, name: str) 
             verified_at=datetime.now(timezone.utc),
         )
         db.add(user)
+        db.flush()
+        staff = Staff(user_id=user.user_id, employee_id="TEST-" + mobile)
+        db.add(staff)
+        db.flush()
+        if role == "officer":
+            db.add(Officer(officer_id=uuid.uuid4(), user_id=user.user_id, department_id="D002"))
+        token = invite(db, staff)["token"]
         db.commit()
+        client = TestClient(app)
+        assert client.post("/api/auth/login/request-otp", json={"mobileNumber": mobile}).status_code == 403
+        seed = client.post("/api/staff/enroll", json={"token": token}).json()["secret"]
+        result = client.post("/api/staff/login", json={
+            "token": token, "code": pyotp.TOTP(seed).now(), "password": secrets.token_urlsafe(24)
+        })
+        assert result.status_code == 200
+        client.headers.update({"X-CSRF-Token": result.json()["csrfToken"]})
+        return client
     finally:
         db.close()
 
@@ -359,25 +382,10 @@ def run_auth_and_rbac_tests() -> None:
         print("PASS 9: Citizen isolation, duplicate profile email block (409), and officer/admin blocks (403)")
 
         # 10. Officer department isolation (Water Supply officer sees water-supply, 403 on electricity)
-        _create_verified_staff(
+        client_off = _create_verified_staff(
             TEST_OFFICER_WATER, "officer", "water-supply", "Water Officer"
         )
-        client_off = TestClient(app)
-        assert (
-            client_off.post(
-                "/api/auth/login/request-otp",
-                json={"mobileNumber": TEST_OFFICER_WATER},
-            ).status_code
-            == 200
-        )
-        otp_off = _read_last_dev_otp(TEST_OFFICER_WATER)
-        r_off_login = client_off.post(
-            "/api/auth/login/verify-otp",
-            json={"mobileNumber": TEST_OFFICER_WATER, "otp": otp_off},
-        )
-        assert r_off_login.status_code == 200
-        csrf_off = r_off_login.json()["csrfToken"]
-
+        csrf_off = client_off.headers["X-CSRF-Token"]
         off_list = client_off.get("/api/officer/complaints").json()
         off_ids = {c["complaintId"] for c in off_list}
         assert cid_water in off_ids and cid_elec not in off_ids
@@ -390,6 +398,7 @@ def run_auth_and_rbac_tests() -> None:
             ).status_code
             == 403
         )
+        assert client_off.post(f"/api/staff/cases/{cid_water}/claim").status_code == 200
         assert (
             client_off.patch(
                 f"/api/officer/complaints/{cid_water}",
@@ -402,20 +411,7 @@ def run_auth_and_rbac_tests() -> None:
         print("PASS 10: Officer department RBAC isolation verified")
 
         # 11. Admin permissions & Session expiration
-        _create_verified_staff(TEST_ADMIN, "admin", None, "Admin User")
-        client_adm = TestClient(app)
-        assert (
-            client_adm.post(
-                "/api/auth/login/request-otp", json={"mobileNumber": TEST_ADMIN}
-            ).status_code
-            == 200
-        )
-        otp_adm = _read_last_dev_otp(TEST_ADMIN)
-        r_adm_login = client_adm.post(
-            "/api/auth/login/verify-otp",
-            json={"mobileNumber": TEST_ADMIN, "otp": otp_adm},
-        )
-        assert r_adm_login.status_code == 200
+        client_adm = _create_verified_staff(TEST_ADMIN, "admin", None, "Admin User")
         assert len(client_adm.get("/api/admin/users").json()) >= 4
         assert len(client_adm.get("/api/admin/complaints").json()) >= 2
 

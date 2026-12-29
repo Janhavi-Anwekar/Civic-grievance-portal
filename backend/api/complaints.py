@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from sqlalchemy.orm import Session
 from api.dependencies import (
     get_current_user,
@@ -9,6 +9,7 @@ from db.session import get_db
 from models.user import User
 from schemas.auth import OtpDispatchResponse
 from schemas.complaint import (
+    TextClassification, TextClassificationRequest,
     ComplaintSubmissionRequest,
     ComplaintSubmissionResponse,
     ComplaintSummaryOut,
@@ -19,9 +20,15 @@ from schemas.complaint import (
     PublicTrackComplaintRequest,
     PublicTrackComplaintResponse,
 )
-from services import complaint_service
+from services import complaint_service, rag_retrieval
 
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
+
+
+@router.post("/classify-text", response_model=TextClassification | None)
+async def classify_text(payload: TextClassificationRequest, db: Session = Depends(get_db),
+                        settings: Settings = Depends(get_settings)):
+    return await complaint_service.classify_text(db, payload, settings)
 
 
 @router.post(
@@ -30,6 +37,7 @@ router = APIRouter(prefix="/complaints", tags=["Complaints"])
     status_code=status.HTTP_201_CREATED,
 )
 def submit_complaint(
+    background: BackgroundTasks,
     payload: ComplaintSubmissionRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_csrf),
@@ -40,9 +48,12 @@ def submit_complaint(
     overwritten from the request body. Unregistered/logged-out users must use
     the /guest/initiate and /guest/verify-and-submit endpoints.
     """
-    return complaint_service.persist_complaint_submission(
+    result = complaint_service.persist_complaint_submission(
         db, payload, authenticated_user=current_user
     )
+    if result.categoryId and result.departmentId:
+        background.add_task(rag_retrieval.warm, result.complaintId)
+    return result
 
 
 @router.post(
@@ -70,6 +81,7 @@ def initiate_guest_complaint(
     status_code=status.HTTP_201_CREATED,
 )
 def verify_guest_and_submit(
+    background: BackgroundTasks,
     payload: GuestComplaintVerifyRequest,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -78,9 +90,12 @@ def verify_guest_and_submit(
     Verify OTP and atomically persist the user (or reuse existing verified account)
     and permanent complaint record inside one transaction.
     """
-    return complaint_service.verify_guest_and_submit_complaint(
+    result = complaint_service.verify_guest_and_submit_complaint(
         db, settings, payload
     )
+    if result.categoryId and result.departmentId:
+        background.add_task(rag_retrieval.warm, result.complaintId)
+    return result
 
 
 @router.post(

@@ -120,6 +120,7 @@ def run_submission_flow_tests() -> None:
         idem_a = f"flowa-{uuid.uuid4().hex[:12]}"
         payload_a = {
             **_complaint_fields("Flow A Logged-in Complaint", idem_a),
+            "categoryId": "C001", "category": "Roads and Infrastructure", "subcategory": "Potholes / damaged roads",
             "citizenSnapshot": {
                 "fullName": "Spoofed Name Should Be Ignored",
                 "mobileNumber": "9999999999",
@@ -128,6 +129,12 @@ def run_submission_flow_tests() -> None:
                 "preferredLanguage": "en",
             },
         }
+        for invalid in ("C999", "C003", 1, "1"):
+            rejected = client.post(
+                "/api/complaints/submit", json={**payload_a, "categoryId": invalid},
+                headers={"X-CSRF-Token": csrf_a},
+            )
+            assert rejected.status_code == 422
         r_sub_a = client.post(
             "/api/complaints/submit",
             json=payload_a,
@@ -154,10 +161,43 @@ def run_submission_flow_tests() -> None:
             assert u_row.full_name == "Priya Kulkarni"
             assert u_row.address == "Original Saved Address, Nanded"
             c_count = db.query(Complaint).filter(Complaint.user_id == u_row.user_id).count()
+            first = db.get(Complaint, cid_a)
+            assert (first.category_id, first.department_id, first.official_department_id) == ("C001", "pwd", "D001")
             assert c_count == 1
         finally:
             db.close()
         print(f"PASS 1: Flow A logged-in submit + profile preservation + idempotency ({cid_a})")
+
+        # Each request represents a distinct final review state. Reusing the same
+        # idempotency key would return the already submitted complaint.
+        for changes, expected in [
+            ({"category": "Water Supply", "subcategory": "Pipeline leakage"}, "C003"),
+            ({"category": "Water Supply", "subcategory": "Pipeline leakage", "category_id": "C003"}, "C003"),
+            ({"category": "water supply", "subcategory": "Pipeline Leakage",
+              "preferredDepartmentId": "pwd", "categoryId": "C003"}, "C003"),
+            ({"category": None, "subcategory": None, "categoryId": "C001",
+              "preferredDepartmentId": "pwd"}, None),
+            ({"subcategory": "", "categoryId": "C001"}, None),
+            ({"category": "Unlisted", "categoryId": None}, None),
+        ]:
+            review = {**payload_a, "preferredDepartmentId": None, "idempotencyKey": uuid.uuid4().hex}
+            review.pop("categoryId")
+            review.update(changes)
+            saved = client.post("/api/complaints/submit", json=review, headers={"X-CSRF-Token": csrf_a})
+            assert saved.status_code == 201, saved.text
+            assert saved.json()["categoryId"] == expected
+            with SessionLocal() as db:
+                record = db.get(Complaint, saved.json()["complaintId"])
+                assert record.category_id == expected
+                if expected:
+                    assert isinstance(record.category_id, str)
+                    assert (record.category, record.subcategory) == ("Water Supply", "Pipeline leakage")
+                    assert (record.department_id, record.official_department_id) == ("water-supply", "D002")
+                    assert saved.json()["departmentId"] == "water-supply"
+                else:
+                    assert record.official_department_id is None
+                    assert record.department_id is None
+        print("PASS category correction, string IDs, cleared and incomplete classifications")
 
         # Logout client before Flow B & C
         client.post("/api/auth/logout", headers={"X-CSRF-Token": csrf_a})
@@ -224,6 +264,7 @@ def run_submission_flow_tests() -> None:
 
         with SessionLocal() as db:
             assert db.query(User).filter_by(mobile_number=mob_b).one().address == ""
+            assert db.get(Complaint, cid_b).category_id is None
             assert db.get(Complaint, cid_b).official_department_id == "D001"
             assert db.get(Complaint, cid_b).location_city == ""
             assert db.get(Complaint, cid_b).location_area == ""
@@ -243,6 +284,8 @@ def run_submission_flow_tests() -> None:
             "/api/complaints/guest/initiate",
             json={
                 **_complaint_fields("Other User Same Idempotency Key", idem_b),
+                "categoryId": "C001", "inputMethod": "voice", "category": "Roads and Infrastructure",
+                "subcategory": "Potholes / damaged roads", "preferredDepartmentId": "electricity",
                 "citizenSnapshot": {
                     "fullName": "Sneha Patil",
                     "mobileNumber": mob_other,
@@ -259,6 +302,10 @@ def run_submission_flow_tests() -> None:
         )
         assert r_ok_other.status_code == 201, r_ok_other.text
         assert r_ok_other.json()["complaintId"] != cid_b
+        assert r_ok_other.json()["categoryId"] == "C001"
+        with SessionLocal() as db:
+            guest = db.get(Complaint, r_ok_other.json()["complaintId"])
+            assert (guest.category_id, guest.official_department_id, guest.department_id) == ("C001", "D001", "pwd")
         print(f"PASS 3: Flow B atomic creation ({cid_b}) + isolated idempotency verified")
 
         # 4. Flow C: Registered but logged-out citizen (mob_a) -> generic initiate -> verify reuses existing user_id without modifying profile
@@ -267,6 +314,7 @@ def run_submission_flow_tests() -> None:
             "/api/complaints/guest/initiate",
             json={
                 **_complaint_fields("Flow C Logged-out Existing User Complaint", idem_c),
+                "category": "Roads and Infrastructure", "subcategory": "Potholes / damaged roads",
                 "citizenSnapshot": {
                     "fullName": "Different Typed Name",
                     "mobileNumber": mob_a,
@@ -298,6 +346,7 @@ def run_submission_flow_tests() -> None:
             assert users_a[0].address == "Original Saved Address, Nanded"
             comp_c = db.query(Complaint).filter(Complaint.complaint_id == cid_c).first()
             assert comp_c is not None and str(comp_c.user_id) == user_a_id
+            assert comp_c.category_id == "C001"
         finally:
             db.close()
         print(f"PASS 4: Flow C reused existing user {user_a_id} without duplicate or profile overwrite ({cid_c})")

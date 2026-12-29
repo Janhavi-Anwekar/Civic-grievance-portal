@@ -51,6 +51,13 @@ export interface VoiceExtractionContext {
 }
 
 export interface VoiceExtractResult {
+  grievance?: {
+    category_id: string | number | null;
+    category: string | null;
+    complaint_subcategory: string | null;
+    responsible_department_id: string | number | null;
+    responsible_department: string | null;
+  } | null;
   citizenFields: ExtractedCitizenFields;
   complaintFields: ExtractedComplaintFields;
   missingFields: string[];

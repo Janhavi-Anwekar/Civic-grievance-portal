@@ -5,6 +5,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from api.admin import router as admin_router
+from api.staff import router as staff_router
+from api.demo_history import router as demo_history_router
 from api.auth import router as auth_router
 from api.complaints import router as complaints_router
 from api.health import router as health_router
@@ -55,6 +57,8 @@ def runtime_config_exception_handler(_request: Request, exc: RuntimeError) -> JS
 
 
 app.include_router(health_router)
+app.include_router(staff_router, prefix=settings.api_prefix)
+app.include_router(demo_history_router, prefix=settings.api_prefix)
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(complaints_router, prefix=settings.api_prefix)
 app.include_router(officer_router, prefix=settings.api_prefix)

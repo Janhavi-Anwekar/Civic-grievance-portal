@@ -66,12 +66,13 @@ export interface CitizenSnapshot {
 }
 
 export interface ComplaintSubmissionAck {
+  categoryId?: string | null;
   success: boolean;
   complaintId: string;
   status: 'submitted';
   submittedAt: string;
   acknowledgement: string;
-  departmentId: string;
+  departmentId: string | null;
 }
 
 export interface ComplaintLocation {
@@ -82,6 +83,7 @@ export interface ComplaintLocation {
 }
 
 export interface Complaint {
+  categoryId?: string | null;
   id: string;
   citizenId?: string;
   citizenSnapshot: CitizenSnapshot;
@@ -93,7 +95,7 @@ export interface Complaint {
   originalLanguage: LanguageCode;
   category: LocalizedText;
   subcategory: LocalizedText;
-  departmentId: string;
+  departmentId: string | null;
   preferredDepartmentId?: string;
   location: ComplaintLocation;
   durationOfProblem: string;
@@ -105,6 +107,9 @@ export interface Complaint {
   urgency: UrgencyLevel;
   registeredAt: string;
   lastUpdatedAt: string;
+  assignedEmployee?: string;
+  transferRequested?: boolean;
+  evidenceIds?: number[];
   assignedOfficerLabel?: LocalizedText;
   timeline: ComplaintTimelineEvent[];
   aiProposedReference?: HistoricalResolutionReference;
@@ -116,6 +121,7 @@ export interface Complaint {
 }
 
 export interface NewComplaintSubmission {
+  categoryId?: string | null;
   citizenSnapshot?: CitizenSnapshot;
   title?: string;
   description: string;

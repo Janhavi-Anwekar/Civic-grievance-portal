@@ -1,0 +1,1820 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PROPOSED | JanSetu synthetic historical search",
+    "version": "0.3.0-draft",
+    "description": "Pending review. No endpoint activation or authorization. See HISTORICAL_FINAL_PROPOSAL_v0.3.md for atomicity, access, release, policy and replay rules. PostgreSQL is authoritative. All records are synthetic advisory references. No automatic closure."
+  },
+  "servers": [
+    {
+      "url": "http://100.93.194.76:8000"
+    }
+  ],
+  "paths": {
+    "/api/historical/sync": {
+      "post": {
+        "operationId": "historicalSync",
+        "summary": "Stage synthetic templates or withdraw historical IDs",
+        "description": "Stage 1 rejects structural failures including duplicate JSON keys at any level before any writes. Stage 2 uses ValidRecord per item, never as an envelope gate. Commit valid siblings together. HTTP 200 even for all-rejected valid envelopes. Accepted and duplicate do not prove indexing. Admin-authorized JanSetu worker only. Deduplicate by source, dataset_version and event_id, excluding request_id. Validate the strict record before accepted-ID fingerprint comparison and then version ordering. Only accepted IDs are reserved. Duplicate never reapplies or retries work. Draining rejects upserts as excluded_by_policy before replay checks and allows ID-only deletes. Retired permits reconciliation only.",
+        "security": [
+          {
+            "SyncKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRequest"
+              },
+              "examples": {
+                "single": {
+                  "value": {
+                    "source": "SYNTHETIC_DEMO",
+                    "dataset_version": "demo-v1",
+                    "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                    "records": [
+                      {
+                        "grievance_id": "GRV-00000",
+                        "category_id": "C003",
+                        "department_id": "D002",
+                        "problem": "Water is leaking continuously from a pipeline near [location].",
+                        "operation": "upsert",
+                        "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                        "document_version": 1
+                      }
+                    ]
+                  }
+                },
+                "batch": {
+                  "value": {
+                    "source": "SYNTHETIC_DEMO",
+                    "dataset_version": "demo-v1",
+                    "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                    "records": [
+                      {
+                        "grievance_id": "GRV-00000",
+                        "category_id": "C003",
+                        "department_id": "D002",
+                        "problem": "Water is leaking continuously from a pipeline near [location].",
+                        "operation": "upsert",
+                        "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                        "document_version": 1
+                      },
+                      {
+                        "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                        "operation": "delete",
+                        "grievance_id": "GRV-90002",
+                        "document_version": 3
+                      }
+                    ]
+                  }
+                },
+                "mixed": {
+                  "value": {
+                    "source": "SYNTHETIC_DEMO",
+                    "dataset_version": "demo-v1",
+                    "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                    "records": [
+                      {
+                        "grievance_id": "GRV-00000",
+                        "category_id": "C003",
+                        "department_id": "D002",
+                        "problem": "Water is leaking continuously from a pipeline near [location].",
+                        "operation": "upsert",
+                        "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                        "document_version": 1
+                      },
+                      {
+                        "event_id": "58a5d203-46f1-41dc-8d86-458b04ec398e",
+                        "operation": "delete",
+                        "grievance_id": "GRV-90003",
+                        "document_version": 0
+                      },
+                      {
+                        "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                        "operation": "delete",
+                        "grievance_id": "GRV-90002",
+                        "document_version": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stage synthetic templates or withdraw historical IDs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                },
+                "examples": {
+                  "single": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "status": "accepted"
+                        }
+                      ]
+                    }
+                  },
+                  "batch": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "status": "accepted"
+                        },
+                        {
+                          "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                          "grievance_id": "GRV-90002",
+                          "document_version": 3,
+                          "status": "accepted"
+                        }
+                      ]
+                    }
+                  },
+                  "replayAndStale": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "status": "duplicate"
+                        },
+                        {
+                          "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                          "grievance_id": "GRV-90002",
+                          "document_version": 3,
+                          "status": "stale",
+                          "reason": "version_not_newer"
+                        },
+                        {
+                          "event_id": null,
+                          "grievance_id": null,
+                          "document_version": null,
+                          "status": "rejected",
+                          "reason": "invalid_record"
+                        }
+                      ]
+                    }
+                  },
+                  "mixed": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "status": "accepted"
+                        },
+                        {
+                          "event_id": "58a5d203-46f1-41dc-8d86-458b04ec398e",
+                          "grievance_id": "GRV-90003",
+                          "document_version": null,
+                          "status": "rejected",
+                          "reason": "invalid_record"
+                        },
+                        {
+                          "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                          "grievance_id": "GRV-90002",
+                          "document_version": 3,
+                          "status": "accepted"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error400"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error401"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "unauthorized"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "dataset_version_mismatch or release unavailable for this operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error409"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "dataset_version_mismatch"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error413"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "too_large"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error415"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "unsupported_media_type"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error429"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "busy"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error503"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "service_unavailable"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-per-record-schema": "#/components/schemas/ValidRecord",
+        "x-max-body-bytes": 1048576
+      }
+    },
+    "/api/historical/retrieve": {
+      "post": {
+        "operationId": "historicalRetrieve",
+        "summary": "Return synthetic candidate IDs only",
+        "description": "Assigned officer on eligible open case only through JanSetu. Approved template, exact pair, 1–5 IDs, cosine floor 0.60. Higher first, ties by ID. Local classification and authorization rechecked after wait. JanSetu must recheck complaint ownership, department, eligibility and privacy after waiting. No direct staff or browser access.",
+        "security": [
+          {
+            "RetrieveKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetrieveRequest"
+              },
+              "examples": {
+                "lookup": {
+                  "value": {
+                    "source": "SYNTHETIC_DEMO",
+                    "category_id": "C003",
+                    "department_id": "D002",
+                    "sanitized_problem": "Water pipeline leak",
+                    "limit": 5,
+                    "dataset_version": "demo-v1",
+                    "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Return synthetic candidate IDs only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrieveResponse"
+                },
+                "examples": {
+                  "match": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                      "matches": [
+                        {
+                          "grievance_id": "GRV-00000",
+                          "score": 0.83,
+                          "document_version": 1
+                        }
+                      ]
+                    }
+                  },
+                  "empty": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "42a78144-9123-4b20-afe5-127c1065b1f3",
+                      "matches": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error400"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error401"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "unauthorized"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "dataset_version_mismatch or release unavailable for this operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error409"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "dataset_version_mismatch"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error413"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "too_large"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error415"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "unsupported_media_type"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error429"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "busy"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error503"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "service_unavailable"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-max-body-bytes": 65536
+      }
+    },
+    "/api/historical/reconcile": {
+      "post": {
+        "operationId": "historicalReconcile",
+        "summary": "Read processing state for exact event references",
+        "description": "Read-only POST with sync credential. 1–50 checks, 1 MiB. Return current states in input order. Unknown means no exact receipt. Superseded never proves removal. No payloads returned. Admin-authorized backend only. Confirm by exact read-back before retirement. For unknown current withdrawals replay the identical delete even for missing or restricted rows. Unknown upserts require fresh eligibility. AI owns failed-work retries under accepted identity. JanSetu polls and escalates. Never infer deletion from supersession.",
+        "security": [
+          {
+            "SyncKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReconcileRequest"
+              },
+              "examples": {
+                "check": {
+                  "value": {
+                    "source": "SYNTHETIC_DEMO",
+                    "dataset_version": "demo-v1",
+                    "request_id": "a493c865-1fb5-417b-b50b-b1f126c450b9",
+                    "checks": [
+                      {
+                        "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                        "grievance_id": "GRV-00000",
+                        "document_version": 1,
+                        "operation": "upsert"
+                      },
+                      {
+                        "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                        "grievance_id": "GRV-90002",
+                        "document_version": 3,
+                        "operation": "delete"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One ordered observation per exact reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconcileResponse"
+                },
+                "examples": {
+                  "complete": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "a493c865-1fb5-417b-b50b-b1f126c450b9",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "operation": "upsert",
+                          "state": "indexed"
+                        },
+                        {
+                          "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                          "grievance_id": "GRV-90002",
+                          "document_version": 3,
+                          "operation": "delete",
+                          "state": "deleted"
+                        }
+                      ]
+                    }
+                  },
+                  "waiting": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "a493c865-1fb5-417b-b50b-b1f126c450b9",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "operation": "upsert",
+                          "state": "processing"
+                        },
+                        {
+                          "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                          "grievance_id": "GRV-90002",
+                          "document_version": 3,
+                          "operation": "delete",
+                          "state": "queued"
+                        }
+                      ]
+                    }
+                  },
+                  "failure": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "a493c865-1fb5-417b-b50b-b1f126c450b9",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "operation": "upsert",
+                          "state": "failed",
+                          "reason": "embedding_unavailable",
+                          "retryable": true
+                        },
+                        {
+                          "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                          "grievance_id": "GRV-90002",
+                          "document_version": 3,
+                          "operation": "delete",
+                          "state": "deleted"
+                        }
+                      ]
+                    }
+                  },
+                  "unconfirmed": {
+                    "value": {
+                      "source": "SYNTHETIC_DEMO",
+                      "dataset_version": "demo-v1",
+                      "request_id": "a493c865-1fb5-417b-b50b-b1f126c450b9",
+                      "results": [
+                        {
+                          "event_id": "a621dcbb-b286-47d8-9a9c-deceb443fabc",
+                          "grievance_id": "GRV-00000",
+                          "document_version": 1,
+                          "operation": "upsert",
+                          "state": "unknown"
+                        },
+                        {
+                          "event_id": "b5ab2b9f-7f16-45f1-9126-b04b0be6cfff",
+                          "grievance_id": "GRV-90002",
+                          "document_version": 3,
+                          "operation": "delete",
+                          "state": "superseded"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error400"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error401"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "unauthorized"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "dataset_version_mismatch or release unavailable for this operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error409"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "dataset_version_mismatch"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error413"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "too_large"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported_media_type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error415"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "unsupported_media_type"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error429"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "busy"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "service_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error503"
+                },
+                "examples": {
+                  "example": {
+                    "value": {
+                      "error": "service_unavailable"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-max-body-bytes": 1048576
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SyncKey": {
+        "type": "apiKey",
+        "name": "X-Historical-Sync-Key",
+        "in": "header"
+      },
+      "RetrieveKey": {
+        "type": "apiKey",
+        "name": "X-Historical-Retrieval-Key",
+        "in": "header"
+      }
+    },
+    "schemas": {
+      "SyncRequest": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SYNTHETIC_DEMO"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "records": {
+            "type": "array",
+            "items": {},
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "Stage 1 accepts ANY JSON element, including null. Stage 2 validates each independently against ValidRecord and returns one receipt per position. SenderBatch is for producer preflight only."
+          }
+        },
+        "required": [
+          "source",
+          "dataset_version",
+          "request_id",
+          "records"
+        ],
+        "additionalProperties": false
+      },
+      "SyncResponse": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SYNTHETIC_DEMO"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "accepted",
+                        "duplicate"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "stale"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "version_not_newer"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "status",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "event_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 36,
+                          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "grievance_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 9,
+                          "pattern": "^GRV-[0-9]{5}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "document_version": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "rejected"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_record",
+                        "catalog_mismatch",
+                        "excluded_by_policy",
+                        "unapproved_template",
+                        "event_id_conflict"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "status",
+                    "reason"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "maxItems": 50,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "source",
+          "dataset_version",
+          "request_id",
+          "results"
+        ],
+        "additionalProperties": false
+      },
+      "RetrieveRequest": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SYNTHETIC_DEMO"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "category_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4,
+            "pattern": "^C[0-9]{3}$"
+          },
+          "department_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4,
+            "pattern": "^D[0-9]{3}$"
+          },
+          "sanitized_problem": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^(?!.*[\\x00-\\x1f\\x7f])(?=.*\\S).+$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "source",
+          "dataset_version",
+          "request_id",
+          "category_id",
+          "department_id",
+          "sanitized_problem",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "RetrieveResponse": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SYNTHETIC_DEMO"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "grievance_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 9,
+                  "pattern": "^GRV-[0-9]{5}$"
+                },
+                "document_version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "score": {
+                  "type": "number",
+                  "minimum": 0.6,
+                  "maximum": 1
+                }
+              },
+              "required": [
+                "grievance_id",
+                "document_version",
+                "score"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 5,
+            "minItems": 0
+          }
+        },
+        "required": [
+          "source",
+          "dataset_version",
+          "request_id",
+          "matches"
+        ],
+        "additionalProperties": false
+      },
+      "Error400": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_request"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Error401": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "unauthorized"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Error409": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "dataset_version_mismatch"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Error413": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "too_large"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Error415": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "unsupported_media_type"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Error429": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "busy"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "Error503": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "service_unavailable"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "ValidRecord": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "grievance_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 9,
+                "pattern": "^GRV-[0-9]{5}$"
+              },
+              "document_version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "upsert"
+                ]
+              },
+              "category_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4,
+                "pattern": "^C[0-9]{3}$"
+              },
+              "department_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4,
+                "pattern": "^D[0-9]{3}$"
+              },
+              "problem": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!.*[\\x00-\\x1f\\x7f])(?=.*\\S).+$"
+              }
+            },
+            "required": [
+              "event_id",
+              "grievance_id",
+              "document_version",
+              "operation",
+              "category_id",
+              "department_id",
+              "problem"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "event_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 36,
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "grievance_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 9,
+                "pattern": "^GRV-[0-9]{5}$"
+              },
+              "document_version": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "delete"
+                ]
+              }
+            },
+            "required": [
+              "event_id",
+              "grievance_id",
+              "document_version",
+              "operation"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SenderBatch": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SYNTHETIC_DEMO"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "operation": {
+                      "type": "string",
+                      "enum": [
+                        "upsert"
+                      ]
+                    },
+                    "category_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4,
+                      "pattern": "^C[0-9]{3}$"
+                    },
+                    "department_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4,
+                      "pattern": "^D[0-9]{3}$"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000,
+                      "pattern": "^(?!.*[\\x00-\\x1f\\x7f])(?=.*\\S).+$"
+                    }
+                  },
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "operation",
+                    "category_id",
+                    "department_id",
+                    "problem"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "operation": {
+                      "type": "string",
+                      "enum": [
+                        "delete"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "operation"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "maxItems": 50,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "source",
+          "dataset_version",
+          "request_id",
+          "records"
+        ],
+        "additionalProperties": false
+      },
+      "ReconcileRequest": {
+        "type": "object",
+        "required": [
+          "source",
+          "dataset_version",
+          "request_id",
+          "checks"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SYNTHETIC_DEMO"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "event_id",
+                "grievance_id",
+                "document_version",
+                "operation"
+              ],
+              "properties": {
+                "event_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 36,
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                },
+                "grievance_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 9,
+                  "pattern": "^GRV-[0-9]{5}$"
+                },
+                "document_version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": [
+                    "upsert",
+                    "delete"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReconcileResponse": {
+        "type": "object",
+        "required": [
+          "source",
+          "dataset_version",
+          "request_id",
+          "results"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "SYNTHETIC_DEMO"
+            ]
+          },
+          "dataset_version": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+            "maxLength": 64
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "operation",
+                    "state"
+                  ],
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "operation": {
+                      "type": "string",
+                      "enum": [
+                        "upsert",
+                        "delete"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "processing",
+                        "superseded",
+                        "unknown"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "operation",
+                    "state"
+                  ],
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "operation": {
+                      "type": "string",
+                      "enum": [
+                        "upsert"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "indexed"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "operation",
+                    "state"
+                  ],
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "operation": {
+                      "type": "string",
+                      "enum": [
+                        "delete"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "deleted"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "event_id",
+                    "grievance_id",
+                    "document_version",
+                    "operation",
+                    "state",
+                    "reason",
+                    "retryable"
+                  ],
+                  "properties": {
+                    "event_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 36,
+                      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                    },
+                    "grievance_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 9,
+                      "pattern": "^GRV-[0-9]{5}$"
+                    },
+                    "document_version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "operation": {
+                      "type": "string",
+                      "enum": [
+                        "upsert",
+                        "delete"
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "failed"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "embedding_unavailable",
+                        "index_unavailable",
+                        "policy_blocked",
+                        "internal_error"
+                      ]
+                    },
+                    "retryable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "x-jansetu-local-classification": {
+    "evaluationOrder": [
+      "submitted",
+      "ongoing",
+      "unsuccessful",
+      "ai_demo",
+      "strong",
+      "caution"
+    ],
+    "reference": "HISTORICAL_CLASSIFICATION_REFERENCE.md",
+    "scope": "PostgreSQL-backed JanSetu display only. Never a wire field. First match wins after validation.",
+    "evidence": "After the first four branches, strong requires HUMAN_OFFICER, Satisfied and re.search with re.I using the exact keyword pattern. Otherwise caution. Synthetic keyword signal only.",
+    "actionPattern": "\\b(check recorded|maintenance action recorded|repaired|replaced|cleared|restored|cleaned)\\b"
+  },
+  "x-historical-recovery": {
+    "rules": "HISTORICAL_FINAL_PROPOSAL_v0.3.md §§4–5",
+    "identity": [
+      "source",
+      "dataset_version",
+      "event_id"
+    ],
+    "fingerprint": "SHA-256 of compact sorted UTF-8 record JSON only",
+    "phases": {
+      "staged": [
+        "sync",
+        "reconcile"
+      ],
+      "active": [
+        "sync",
+        "reconcile",
+        "retrieve"
+      ],
+      "draining": [
+        "delete-only sync",
+        "reconcile"
+      ],
+      "retired": [
+        "reconcile"
+      ]
+    },
+    "activation": "Pause until both pointers, manifest and exact completion barriers are confirmed."
+  }
+}

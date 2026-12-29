@@ -73,4 +73,4 @@ def seed_staff() -> None:
 
 
 if __name__ == "__main__":
-    seed_staff()
+    raise SystemExit("Use python -m scripts.bootstrap_admin and the admin officer directory.")

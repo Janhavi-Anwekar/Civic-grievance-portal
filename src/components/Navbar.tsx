@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Landmark,
   LogOut,
   Menu,
@@ -9,10 +10,79 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useMatch, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { LanguageSelector } from './LanguageSelector';
 import { NotificationBell } from './NotificationBell';
+
+function LoginChoice({ className, mobile, onSelect }: {
+  className: string;
+  mobile?: boolean;
+  onSelect?: () => void;
+}) {
+  const { t } = useTranslation();
+  const home = useMatch('/');
+  const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [open]);
+
+  if (!home) {
+    return <Link to="/login" className={className} onClick={onSelect}>{t('nav.login')}</Link>;
+  }
+
+  const select = () => {
+    setOpen(false);
+    onSelect?.();
+  };
+  const option = 'flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-semibold hover:bg-teal-50 focus-visible:bg-teal-50';
+
+  return (
+    <div
+      ref={panel}
+      className="relative"
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+      onKeyDown={e => {
+        if (open && e.key === 'Escape') {
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className={className + ' flex w-full items-center justify-center gap-1'}
+        aria-expanded={open}
+        onClick={() => setOpen(value => !value)}
+      >
+        {t('nav.login')}
+        <ChevronDown aria-hidden="true" className={open ? 'h-4 w-4 rotate-180' : 'h-4 w-4'} />
+      </button>
+      {open && (
+        <div className={'absolute z-50 w-52 rounded-lg border border-slate-200 bg-white p-1 text-[#0F2942] shadow-lg ' +
+          (mobile ? 'bottom-full left-0 mb-2' : 'right-0 top-full mt-2')}>
+          <Link to="/login" onClick={select} className={option}>
+            <UserCircle2 className="h-4 w-4 text-[#0D7A6F]" aria-hidden="true" />
+            {t('nav.citizenLogin')}
+          </Link>
+          <Link to="/staff" onClick={select} className={option}>
+            <Shield className="h-4 w-4 text-[#0D7A6F]" aria-hidden="true" />
+            {t('nav.staffLogin')}
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export const Navbar: React.FC = () => {
   const { t } = useTranslation();
@@ -84,12 +154,7 @@ export const Navbar: React.FC = () => {
 
           {!user ? (
             <div className="flex items-center gap-2 pl-1">
-              <Link
-                to="/login"
-                className="whitespace-nowrap rounded-lg border border-white/25 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-white/10"
-              >
-                {t('nav.login')}
-              </Link>
+              <LoginChoice className="whitespace-nowrap rounded-lg border border-white/25 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-white/10" />
               <Link
                 to="/register"
                 className="whitespace-nowrap rounded-lg bg-[#0D7A6F] px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-[#0b665d]"
@@ -194,13 +259,7 @@ export const Navbar: React.FC = () => {
 
             {!user ? (
               <div className="mt-4 grid grid-cols-2 gap-2.5">
-                <Link
-                  to="/login"
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg border border-white/25 px-3 py-2 text-center text-sm font-semibold text-white"
-                >
-                  {t('nav.login')}
-                </Link>
+                <LoginChoice mobile onSelect={() => setMobileOpen(false)} className="rounded-lg border border-white/25 px-3 py-2 text-center text-sm font-semibold text-white" />
                 <Link
                   to="/register"
                   onClick={() => setMobileOpen(false)}

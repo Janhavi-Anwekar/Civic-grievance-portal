@@ -15,6 +15,7 @@ import { DepartmentDetailsPage } from './pages/DepartmentDetailsPage';
 import { DepartmentsPage } from './pages/DepartmentsPage';
 import { GuidelinesPage } from './pages/GuidelinesPage';
 import { HomePage } from './pages/HomePage';
+import { StaffLogin } from './components/StaffTools';
 import { LoginPage } from './pages/LoginPage';
 import { OfficerDashboardPage } from './pages/OfficerDashboardPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -26,6 +27,7 @@ export const App: React.FC = () => {
     <AppProvider>
       <BrowserRouter>
         <Routes>
+          <Route path="/staff" element={<PublicLayout><StaffLogin /></PublicLayout>} />
           <Route
             path="/"
             element={

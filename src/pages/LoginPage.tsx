@@ -277,35 +277,8 @@ export const LoginPage: React.FC = () => {
           <div className="mt-4 space-y-2.5 rounded-xl border border-slate-200 bg-[#F6F8FB] p-4 text-xs">
             <div className="flex items-center gap-2 font-semibold text-[#0F2942]">
               <KeyRound className="h-4 w-4 text-[#0D7A6F]" aria-hidden="true" />
-              <span>{t('auth.seededStaffTitle')}</span>
+              <Link className="underline" to="/staff">{t('staff.sign')}</Link>
             </div>
-            <p className="text-slate-600">
-              {t('auth.loginAsOfficer')}:{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileNumber('9800000002');
-                  setStep('mobile');
-                }}
-                className="font-mono font-bold text-[#0F2942] underline"
-              >
-                9800000002
-              </button>
-            </p>
-            <p className="text-slate-600">
-              {t('auth.loginAsAdmin')}:{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileNumber('9800000003');
-                  setStep('mobile');
-                }}
-                className="font-mono font-bold text-[#0F2942] underline"
-              >
-                9800000003
-              </button>
-            </p>
-            <p className="text-[11px] text-slate-500">{t('auth.seededStaffNote')}</p>
           </div>
         </div>
       </div>

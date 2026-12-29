@@ -121,6 +121,9 @@ def logout(
     session, _user = session_and_user
     from datetime import datetime, timezone
 
+    if _user.role != "citizen":
+        from services.staff import log
+        log(db, _user, "logout")
     session.revoked_at = datetime.now(timezone.utc)
     db.commit()
     response.delete_cookie(key=settings.session_cookie_name, path="/")

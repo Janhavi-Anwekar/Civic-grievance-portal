@@ -8,6 +8,7 @@ from config.settings import Settings, get_settings
 from db.session import get_db
 from models.auth import AuthSession
 from models.user import User
+from models.staff import Staff
 from repositories import auth_repository
 from services.security import hash_session_token
 
@@ -29,9 +30,13 @@ def _resolve_session_and_user(
         return None
 
     user = auth_repository.get_user_by_id(db, session.user_id)
-    if user is None or not user.is_active or not user.is_mobile_verified:
+    if user is None or not user.is_active or (user.role == "citizen" and not user.is_mobile_verified):
         return None
 
+    if user.role != "citizen":
+        account = db.get(Staff, user.user_id)
+        if not account or account.activation_hash or not account.mfa_secret:
+            return None
     session.last_seen_at = now
     db.commit()
     return session, user

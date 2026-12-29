@@ -3,9 +3,13 @@ import logging
 from typing import Optional
 import uuid
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from config.settings import Settings
+from models.category import Category
+from models.department import Department
+from services.department_ids import DEPARTMENTS
 from models.complaint import Complaint
 from models.user import User
 from repositories import (
@@ -27,7 +31,9 @@ from schemas.complaint import (
     PublicTrackComplaintRequest,
     PublicTrackComplaintResponse,
 )
-from services import auth_service
+from schemas.complaint import TextClassification, TextClassificationRequest
+from schemas.voice import VoiceExtractRequest
+from services import auth_service, grievance_ai_adapter
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +58,14 @@ def _generate_complaint_id() -> str:
 def to_complaint_summary_out(complaint: Complaint) -> ComplaintSummaryOut:
     return ComplaintSummaryOut(
         complaintId=complaint.complaint_id,
+        categoryId=complaint.category_id,
         userId=str(complaint.user_id),
         title=complaint.title,
         description=complaint.description,
         category=complaint.category,
         subcategory=complaint.subcategory,
         departmentId=complaint.department_id,
+        assignedEmployee=complaint.assigned_officer.account.employee_id if complaint.assigned_officer else None,
         locationAddress=complaint.location_address,
         locationCity=complaint.location_city,
         locationArea=complaint.location_area,
@@ -76,7 +84,9 @@ def to_complaint_summary_out(complaint: Complaint) -> ComplaintSummaryOut:
 def to_officer_complaint_out(complaint: Complaint) -> OfficerComplaintOut:
     base = to_complaint_summary_out(complaint)
     citizen_name = complaint.user.full_name if complaint.user else "Citizen"
-    return OfficerComplaintOut(**base.model_dump(), citizenName=citizen_name)
+    return OfficerComplaintOut(**base.model_dump(), citizenName=citizen_name,
+                               transferRequested=complaint.transfer_requested,
+                               evidenceIds=[item.id for item in complaint.evidence])
 
 
 def _to_submission_response(
@@ -88,8 +98,75 @@ def _to_submission_response(
         status="submitted",
         submittedAt=complaint.created_at.isoformat(),
         acknowledgement=acknowledgement,
-        departmentId=complaint.department_id or "grievance-coordination",
+        categoryId=complaint.category_id,
+        departmentId=complaint.department_id,
     )
+
+
+async def classify_text(db: Session, payload: TextClassificationRequest,
+                        settings: Settings) -> TextClassification | None:
+    # Suppress identity extraction even for guests. Only routing fields are returned.
+    try:
+        result = await grievance_ai_adapter.extract_text_grievance(
+            VoiceExtractRequest(transcript=payload.description, spokenLanguage=payload.inputLanguage),
+            authenticated=True, settings=settings)
+    except HTTPException as exc:
+        if exc.status_code in (502, 503, 504):
+            return None
+        raise
+    g = result.grievance
+    if not g or not isinstance(g.category_id, str) or not result.complaintFields.preferredDepartmentId:
+        return None
+    row = db.get(Category, g.category_id)
+    if (not row or row.responsible_department_id != g.responsible_department_id
+            or row.category.casefold() != (g.category or "").strip().casefold()
+            or row.subcategory.casefold() != (g.complaint_subcategory or "").strip().casefold()):
+        return None
+    department = db.get(Department, row.responsible_department_id)
+    slug = result.complaintFields.preferredDepartmentId
+    if (not department or department.department_name != row.responsible_department
+            or DEPARTMENTS.get(row.responsible_department_id) != (department.department_name, slug)):
+        return None
+    return TextClassification(categoryId=row.category_id, category=row.category,
+                              subcategory=row.subcategory, preferredDepartmentId=slug,
+                              officialDepartmentId=row.responsible_department_id)
+
+
+def _validate_category(db: Session, payload: ComplaintSubmissionRequest) -> None:
+    # A partial classification cannot identify a master row. Preserve a standalone
+    # department choice only when it was not part of a discarded classification.
+    if not payload.category or not payload.subcategory:
+        if payload.categoryId:
+            payload.preferredDepartmentId = None
+        payload.categoryId = None
+        return
+
+    if payload.categoryId:
+        row = db.get(Category, payload.categoryId)
+        if (row is None or row.category.casefold() != payload.category.casefold()
+                or row.subcategory.casefold() != payload.subcategory.casefold()):
+            raise HTTPException(422, "Unknown category ID or inconsistent classification.")
+    else:
+        # Manual corrections discard the old ID. Never guess on ambiguous labels.
+        matches = db.query(Category).filter(
+            func.lower(Category.category) == payload.category.lower(),
+            func.lower(Category.subcategory) == payload.subcategory.lower(),
+        ).limit(2).all()
+        if len(matches) != 1:
+            return
+        row = matches[0]
+
+    department = db.get(Department, row.responsible_department_id)
+    mapping = DEPARTMENTS.get(row.responsible_department_id)
+    if (not department or not mapping or department.department_name != row.responsible_department
+            or mapping[0] != department.department_name):
+        raise HTTPException(422, "The category's department could not be verified.")
+
+    # Only initial routing uses the category master. Later transfers stay independent.
+    payload.categoryId = row.category_id
+    payload.category = row.category
+    payload.subcategory = row.subcategory
+    payload.preferredDepartmentId = mapping[1]
 
 
 def persist_complaint_submission(
@@ -112,6 +189,7 @@ def persist_complaint_submission(
                 "Complaint was already registered for this submission.",
             )
 
+    _validate_category(db, payload)
     for attempt in range(3):
         complaint_id = _generate_complaint_id()
         try:
@@ -172,6 +250,7 @@ def initiate_guest_complaint_submission(
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(seconds=settings.pending_submission_expiry_seconds)
     mobile_number = payload.citizenSnapshot.mobileNumber
+    _validate_category(db, payload)
     payload_json = payload.model_dump(mode="json")
 
     try:
@@ -272,12 +351,15 @@ def verify_guest_and_submit_complaint(
     )
 
     draft = GuestComplaintInitiateRequest.model_validate(pending.payload_json)
+    _validate_category(db, draft)
     snapshot = draft.citizenSnapshot
 
     try:
         existing_user = auth_repository.get_registered_user_by_mobile(
             db, pending.mobile_number
         )
+        if existing_user is not None and existing_user.role != "citizen":
+            raise HTTPException(403, "Use a citizen account for guest submission.")
         if existing_user is not None and existing_user.is_mobile_verified:
             if not existing_user.is_active:
                 db.rollback()
@@ -473,34 +555,10 @@ def officer_update_complaint(
     current_user: User,
     payload: OfficerComplaintUpdateRequest,
 ) -> OfficerComplaintOut:
-    if not current_user.department_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Officer account has no assigned department.",
-        )
-    complaint = complaint_repository.get_complaint_by_id(db, complaint_id)
-    if complaint is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Complaint not found.",
-        )
-    if complaint.department_id != current_user.department_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Officers can only update complaints assigned to their own department.",
-        )
+    from services.cases import locked_case, update_status
 
-    new_dept = "grievance-coordination" if payload.forwardToCoordination else None
-    updated = complaint_repository.update_complaint_by_officer(
-        db,
-        complaint=complaint,
-        new_status=payload.status,
-        officer_notes=payload.officerNotes,
-        new_department_id=new_dept,
-    )
-    db.commit()
-    db.refresh(updated)
-    return to_officer_complaint_out(updated)
+    case = locked_case(db, complaint_id, current_user)
+    return to_officer_complaint_out(update_status(db, current_user, case, payload))
 
 
 def track_complaint_public(
@@ -562,7 +620,7 @@ def track_complaint_public(
     auth_repository.reset_rate_limit(db, rate_key)
     db.commit()
 
-    dept_id = complaint.department_id or "grievance-coordination"
+    dept_id = complaint.department_id
     return PublicTrackComplaintResponse(
         complaintId=complaint.complaint_id,
         departmentId=dept_id,

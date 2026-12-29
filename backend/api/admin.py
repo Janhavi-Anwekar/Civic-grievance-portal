@@ -35,6 +35,9 @@ def update_user_role(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Invalid user_id UUID.",
         )
+    target = db.get(User, parsed_id)
+    if payload.role != "citizen" or (target and target.role != "citizen"):
+        raise HTTPException(403, "Use the dedicated staff provisioning workflow.")
     return auth_service.admin_update_user_role(db, parsed_id, payload)
 
 

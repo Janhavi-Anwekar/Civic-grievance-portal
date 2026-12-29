@@ -213,7 +213,7 @@ export const TrackComplaintPage: React.FC = () => {
             <div>
               <dt className="text-xs text-slate-500">{t('track.assignedDepartment')}</dt>
               <dd className="mt-1 font-bold text-[#0F2942]">
-                {assignedDept?.name[language] ?? t('common.notSpecified')}
+                {assignedDept?.name[language] ?? (verifiedComplaint.departmentId === 'women-child-development' ? t('staff.women') : t('common.pendingAssignment'))}
               </dd>
             </div>
             <div>

@@ -1,7 +1,7 @@
 import re
 from typing import List, Literal, Optional
 import uuid
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 LanguageCode = Literal["en", "hi", "mr"]
 GenderOption = Literal["male", "female", "other", "prefer_not_to_say"]
@@ -68,10 +68,28 @@ class AttachmentMetadataIn(BaseModel):
     sizeLabel: str = Field(..., min_length=1, max_length=40)
 
 
+class TextClassificationRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    description: str = Field(min_length=15, max_length=3000)
+    inputLanguage: LanguageCode
+
+
+class TextClassification(BaseModel):
+    categoryId: str
+    category: str
+    subcategory: str
+    preferredDepartmentId: str
+    officialDepartmentId: str
+
+
 class ComplaintSubmissionRequest(BaseModel):
     citizenSnapshot: Optional[CitizenSnapshotIn] = None
     title: Optional[str] = Field(default=None, max_length=200)
     description: str = Field(..., min_length=15, max_length=3000)
+    categoryId: Optional[str] = Field(
+        default=None, strict=True, pattern=r"^C[0-9]{3}$",
+        validation_alias=AliasChoices("categoryId", "category_id"),
+    )
     category: Optional[str] = Field(default=None, max_length=120)
     subcategory: Optional[str] = Field(default=None, max_length=120)
     inputLanguage: LanguageCode = "en"
@@ -150,12 +168,13 @@ class GuestComplaintResendRequest(BaseModel):
 
 
 class ComplaintSubmissionResponse(BaseModel):
+    categoryId: Optional[str] = None
     success: bool = True
     complaintId: str
     status: Literal["submitted"] = "submitted"
     submittedAt: str
     acknowledgement: str
-    departmentId: str
+    departmentId: Optional[str]
 
 
 class HealthResponse(BaseModel):
@@ -179,6 +198,7 @@ ComplaintStatusLiteral = Literal[
 
 
 class ComplaintSummaryOut(BaseModel):
+    categoryId: Optional[str] = None
     complaintId: str
     userId: str
     title: Optional[str] = None
@@ -186,6 +206,7 @@ class ComplaintSummaryOut(BaseModel):
     category: Optional[str] = None
     subcategory: Optional[str] = None
     departmentId: Optional[str] = None
+    assignedEmployee: str | None = None
     locationAddress: str
     locationCity: str
     locationArea: str
@@ -201,12 +222,15 @@ class ComplaintSummaryOut(BaseModel):
 
 
 class OfficerComplaintOut(ComplaintSummaryOut):
+    transferRequested: bool = False
+    evidenceIds: list[int] = Field(default_factory=list)
     citizenName: str
 
 
 class OfficerComplaintUpdateRequest(BaseModel):
     status: ComplaintStatusLiteral
     officerNotes: Optional[str] = Field(default=None, max_length=1500)
+    resolutionDescription: Optional[str] = Field(default=None, max_length=1500)
     forwardToCoordination: bool = False
 
 
@@ -241,7 +265,7 @@ class PublicTrackComplaintRequest(BaseModel):
 
 class PublicTrackComplaintResponse(BaseModel):
     complaintId: str
-    departmentId: str
+    departmentId: Optional[str]
     status: ComplaintStatusLiteral
     createdAt: str
     updatedAt: str

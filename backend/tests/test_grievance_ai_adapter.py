@@ -63,6 +63,36 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("city", result.missingFields)
         self.assertEqual(result.complaintFields.locationAddress, "Near the main gate, Nanded")
 
+    async def test_text_review_routing(self):
+        from unittest.mock import Mock
+        from models.category import Category
+        from models.department import Department
+        from schemas.complaint import TextClassificationRequest
+        from services.complaint_service import classify_text
+
+        self.data["grievance"]["category_id"] = "C003"
+        db = Mock()
+        row = Category(category_id="C003", category="Water Supply", subcategory="Pipeline leakage",
+                       responsible_department_id="D002", responsible_department="Water Supply Department")
+        dept = Department(department_id="D002", department_name=row.responsible_department)
+        db.get.side_effect = lambda cls, key: {(Category, "C003"): row, (Department, "D002"): dept}.get((cls, key))
+        for language in ("en", "hi", "mr"):
+            payload = TextClassificationRequest(description=self.payload.transcript, inputLanguage=language)
+            with patch.object(ai, "_request", return_value=self.data) as request:
+                result = await classify_text(db, payload, self.settings)
+                request.assert_awaited_once_with(self.settings, "/api/extract-grievance",
+                                                 json={"text": payload.description, "language": language})
+                self.assertEqual(result.model_dump(), dict(categoryId="C003", category="Water Supply",
+                    subcategory="Pipeline leakage", preferredDepartmentId="water-supply", officialDepartmentId="D002"))
+        for change in ({"category_id": None}, {"category_id": "C999"}, {"category": "Roads"},
+                       {"responsible_department_id": "D003"}, {"classification_status": "unresolved"}):
+            reply = {**self.data, "grievance": {**self.data["grievance"], **change}}
+            with patch.object(ai, "_request", return_value=reply):
+                self.assertIsNone(await classify_text(db, payload, self.settings))
+        for status in (502, 503, 504):
+            with patch.object(ai, "_request", side_effect=HTTPException(status)):
+                self.assertIsNone(await classify_text(db, payload, self.settings))
+
     async def test_single_audio_request(self):
         from io import BytesIO
         from fastapi import UploadFile

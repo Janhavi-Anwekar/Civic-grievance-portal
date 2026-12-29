@@ -1,4 +1,4 @@
-import { DEPARTMENTS } from '../mock-data/departments';
+import i18n from '../i18n';
 import type { LanguageCode } from '../types/common';
 import type {
   Complaint,
@@ -10,12 +10,21 @@ import type { UserProfile, UserRole } from '../types/user';
 import { ApiError, apiFetch } from './apiClient';
 import { mapBackendUser } from './authService';
 
+function classification(value?: string | null) {
+  const label = (lng: LanguageCode) => value?.trim() || i18n.t('common.pendingClassification', { lng });
+  return { en: label('en'), hi: label('hi'), mr: label('mr') };
+}
+
 const LEGACY_STORAGE_KEY = 'civic_portal_demo_complaints_v1';
 const STORAGE_KEY = 'civic_portal_complaints_v2';
 
 export { ApiError as ComplaintApiError };
 
 export interface BackendComplaintSummary {
+  categoryId?: string | null;
+  assignedEmployee?: string | null;
+  transferRequested?: boolean;
+  evidenceIds?: number[];
   complaintId: string;
   userId: string;
   title?: string | null;
@@ -51,8 +60,6 @@ function mapBackendComplaint(
   row: BackendComplaintSummary,
   currentUser?: UserProfile | null
 ): Complaint {
-  const deptId = row.departmentId || 'grievance-coordination';
-  const dept = DEPARTMENTS.find((d) => d.id === deptId);
   const titleText =
     row.title?.trim() ||
     row.description.slice(0, 64).trim() + (row.description.length > 64 ? '…' : '');
@@ -80,31 +87,13 @@ function mapBackendComplaint(
     title: titleText,
     description: row.description,
     originalLanguage: row.inputLanguage,
-    category: row.category
-      ? {
-          en: row.category,
-          hi: row.category,
-          mr: row.category,
-        }
-      : dept
-        ? dept.name
-        : {
-            en: 'Pending Categorization',
-            hi: 'वर्गीकरण लंबित',
-            mr: 'वर्गवारी प्रलंबित',
-          },
-    subcategory: row.subcategory
-      ? {
-          en: row.subcategory,
-          hi: row.subcategory,
-          mr: row.subcategory,
-        }
-      : dept?.subcategories[0]?.name ?? {
-          en: 'General Grievance',
-          hi: 'सामान्य शिकायत',
-          mr: 'सर्वसाधारण तक्रार',
-        },
-    departmentId: deptId,
+    categoryId: row.categoryId,
+    category: classification(row.category),
+    subcategory: classification(row.subcategory),
+    departmentId: row.departmentId ?? null,
+    assignedEmployee: row.assignedEmployee ?? undefined,
+    transferRequested: row.transferRequested,
+    evidenceIds: row.evidenceIds,
     location: {
       address: row.locationAddress,
       city: row.locationCity,
@@ -264,7 +253,9 @@ export const complaintService = {
       `/api/officer/complaints/${encodeURIComponent(complaintId)}`,
       {
         method: 'PATCH',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(['resolved', 'closed'].includes(payload.status) && !payload.forwardToCoordination
+            ? { ...payload, officerNotes: undefined, resolutionDescription: payload.officerNotes }
+            : payload),
       }
     );
     return mapBackendComplaint(row, user);
@@ -315,15 +306,6 @@ export const complaintService = {
     ack: ComplaintSubmissionAck,
     citizenUser?: UserProfile | null
   ): Complaint {
-    const selectedDept = payload.preferredDepartmentId
-      ? DEPARTMENTS.find((d) => d.id === payload.preferredDepartmentId)
-      : undefined;
-
-    const assignedDept =
-      DEPARTMENTS.find((d) => d.id === ack.departmentId) ??
-      selectedDept ??
-      DEPARTMENTS[18];
-
     const defaultTitle =
       payload.title?.trim() ||
       payload.description.slice(0, 64).trim() +
@@ -349,23 +331,10 @@ export const complaintService = {
       title: defaultTitle,
       description: payload.description,
       originalLanguage: payload.inputLanguage,
-      category: payload.category
-        ? { en: payload.category, hi: payload.category, mr: payload.category }
-        : selectedDept
-          ? selectedDept.name
-          : {
-              en: 'Pending AI Categorization (Phase 3/4)',
-              hi: 'एआई वर्गीकरण लंबित (फेज 3/4)',
-              mr: 'एआय वर्गीकरण प्रलंबित (फेज ३/४)',
-            },
-      subcategory: payload.subcategory
-        ? { en: payload.subcategory, hi: payload.subcategory, mr: payload.subcategory }
-        : selectedDept?.subcategories[0]?.name ?? {
-            en: 'Multi-Department Triage & Escalation',
-            hi: 'बहु-विभागीय समन्वय एवं समीक्षा',
-            mr: 'बहु-विभागीय समन्वय व फेरतपासणी',
-          },
-      departmentId: assignedDept.id,
+      categoryId: ack.categoryId,
+      category: classification(payload.category),
+      subcategory: classification(payload.subcategory),
+      departmentId: ack.departmentId ?? null,
       preferredDepartmentId: payload.preferredDepartmentId || undefined,
       location: payload.location,
       durationOfProblem: payload.durationOfProblem,
@@ -410,7 +379,7 @@ export const complaintService = {
   ): Promise<Complaint> {
     const res = await apiFetch<{
       complaintId: string;
-      departmentId: string;
+      departmentId: string | null;
       status: ComplaintStatus;
       createdAt: string;
       updatedAt: string;

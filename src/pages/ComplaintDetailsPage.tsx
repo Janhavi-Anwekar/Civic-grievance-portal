@@ -1,7 +1,7 @@
+import { HistoricalSuggestions } from '../components/HistoricalSuggestions';
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Bot,
   CheckCircle2,
   Clock,
   Info,
@@ -25,6 +25,9 @@ export const ComplaintDetailsPage: React.FC = () => {
   const { t } = useTranslation();
   const { user, language, complaints } = useApp();
 
+  const staff = user?.role === 'admin' || user?.role === 'officer';
+  const backPath = staff ? '/' + user.role : '/profile';
+  const backLabel = staff ? t(user.role + '.title') : t('complaintDetail.backToProfile');
   const localMatch = complaints.find((c) => c.id === id) ?? null;
   const [fetchedComplaint, setFetchedComplaint] = useState<Complaint | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -70,11 +73,11 @@ export const ComplaintDetailsPage: React.FC = () => {
         <ErrorState message={fetchError} />
         <div className="mt-4">
           <Link
-            to="/profile"
+            to={backPath}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F2942] hover:underline"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            {t('complaintDetail.backToProfile')}
+            {backLabel}
           </Link>
         </div>
       </div>
@@ -88,10 +91,10 @@ export const ComplaintDetailsPage: React.FC = () => {
           title={t('complaintDetail.notFound')}
           action={
             <Link
-              to="/profile"
+              to={backPath}
               className="rounded-lg bg-[#0F2942] px-4 py-2 text-xs font-semibold text-white"
             >
-              {t('complaintDetail.backToProfile')}
+              {backLabel}
             </Link>
           }
         />
@@ -107,11 +110,11 @@ export const ComplaintDetailsPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
       <Link
-        to="/profile"
+        to={backPath}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[#0F2942] hover:text-[#0D7A6F]"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        {t('complaintDetail.backToProfile')}
+        {backLabel}
       </Link>
 
       {/* Main Header Card */}
@@ -170,7 +173,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 {t('complaintDetail.assignedDepartment')}
               </span>
               <p className="mt-0.5 font-bold text-[#0F2942]">
-                {department?.name[language] ?? t('common.notSpecified')}
+                {department?.name[language] ?? (complaint.departmentId === 'women-child-development' ? t('staff.women') : t('common.pendingAssignment'))}
               </p>
             </div>
             <div>
@@ -178,7 +181,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                 {t('complaintDetail.assignedOfficer')}
               </span>
               <p className="mt-0.5 font-medium text-slate-800">
-                {complaint.assignedOfficerLabel?.[language] ?? t('common.placeholderContact')}
+                {complaint.assignedEmployee ?? complaint.assignedOfficerLabel?.[language] ?? t('common.notAssigned')}
               </p>
             </div>
             <div>
@@ -249,36 +252,13 @@ export const ComplaintDetailsPage: React.FC = () => {
         </ol>
       </section>
 
-      {/* AI Proposed Reference vs Officially Verified Resolution */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {complaint.aiProposedReference && (
-          <section className="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 sm:p-6">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Bot className="h-5 w-5 text-amber-800" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-[#0F2942]">
-                  {t('complaintDetail.aiProposalTitle')}
-                </h2>
-              </div>
-              <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-amber-950">
-                {t('complaintDetail.aiProposalBadge')}
-              </span>
-            </div>
-            <p className="mt-3 text-xs leading-relaxed text-slate-800">
-              {complaint.aiProposedReference.summary[language]}
-            </p>
-            <p className="mt-2 text-xs text-slate-700">
-              {complaint.aiProposedReference.resolutionSteps[language]}
-            </p>
-            <p className="mt-2 text-xs font-semibold text-amber-900">
-              {complaint.aiProposedReference.averageDuration[language]}
-            </p>
-            <p className="mt-3 rounded-lg border border-amber-300 bg-white/80 p-2.5 text-[11px] font-medium text-amber-950">
-              {complaint.aiProposedReference.verifiedSourceNote[language]}
-            </p>
-          </section>
+      {staff && complaint.id === id &&
+        !complaint.transferRequested && !['resolved', 'closed', 'rejected'].includes(complaint.status) && (
+          <HistoricalSuggestions key={[user.id, complaint.id, complaint.categoryId, complaint.departmentId,
+            complaint.assignedEmployee, complaint.status].join(':')} cid={complaint.id} />
         )}
 
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
         {/* Official Resolution OR Unresolved Status */}
         {complaint.verifiedResolution ? (
           <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 sm:p-6 lg:col-span-2">
@@ -316,7 +296,7 @@ export const ComplaintDetailsPage: React.FC = () => {
                   {t('complaintDetail.departmentResponsible')}
                 </dt>
                 <dd className="mt-1 font-semibold text-[#0F2942]">
-                  {department?.name[language]} ·{' '}
+                  {department?.name[language] ?? (complaint.departmentId === 'women-child-development' ? t('staff.women') : t('common.pendingAssignment'))} ·{' '}
                   {complaint.verifiedResolution.officerRoleLabel[language]}
                 </dd>
               </div>
@@ -350,9 +330,7 @@ export const ComplaintDetailsPage: React.FC = () => {
           </section>
         ) : (
           <section
-            className={`rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 ${
-              complaint.aiProposedReference ? '' : 'lg:col-span-2'
-            }`}
+            className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 lg:col-span-2"
           >
             <div className="flex items-center gap-2">
               <Clock className="h-5 w-5 text-[#0D7A6F]" aria-hidden="true" />
