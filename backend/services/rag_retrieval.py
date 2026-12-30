@@ -21,6 +21,7 @@ from models.department import Department
 from models.staff import Officer
 from services.department_ids import DEPARTMENTS
 from services.rag_queue import snapshot
+from services.grievance_guard import safe_reference
 from services.resolutions import PROBLEMS
 
 log = logging.getLogger(__name__)
@@ -172,6 +173,8 @@ def approved_matches(db, cid, query, refs):
         if (not fields or fields != row.fields or fields["category_id"] != query.category_id
                 or fields["responsible_department_id"] != query.responsible_department_id):
             continue
+        if not safe_reference("verified", fields["sanitized_problem"], fields["sanitized_resolution"]):
+            continue
         items.append(dict(problem=fields["sanitized_problem"], resolution=fields["sanitized_resolution"],
                           category=fields["category"], subcategory=fields["subcategory"],
                           department=DEPARTMENTS[query.responsible_department_id][0],
@@ -187,7 +190,7 @@ def recommendations(db, actor, cid, tasks):
         raise HTTPException(404, "Complaint not found.")
     if actor.role != "admin":
         officer = db.query(Officer).filter_by(user_id=actor.user_id).first()
-        if (actor.role != "officer" or not officer or case.assigned_officer_id != officer.officer_id
+        if (actor.role != "officer" or not officer or case.escalation_level != officer.escalation_level or case.assigned_officer_id != officer.officer_id
                 or officer.department_id != case.official_department_id
                 or actor.department_id != case.department_id):
             raise HTTPException(403, "Assigned officer required.")

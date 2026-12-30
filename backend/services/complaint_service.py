@@ -5,7 +5,7 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 from config.settings import Settings
 from models.category import Category
 from models.department import Department
@@ -31,9 +31,9 @@ from schemas.complaint import (
     PublicTrackComplaintRequest,
     PublicTrackComplaintResponse,
 )
-from schemas.complaint import TextClassification, TextClassificationRequest
+from schemas.complaint import ClassificationNotice, TextClassification, TextClassificationRequest
 from schemas.voice import VoiceExtractRequest
-from services import auth_service, grievance_ai_adapter
+from services import auth_service, grievance_ai_adapter, grievance_guard as guard
 
 logger = logging.getLogger(__name__)
 
@@ -81,9 +81,24 @@ def to_complaint_summary_out(complaint: Complaint) -> ComplaintSummaryOut:
     )
 
 
+def staff_summary(complaint: Complaint) -> ComplaintSummaryOut:
+    result = to_complaint_summary_out(complaint)
+    session = object_session(complaint)
+    category = session.get(Category, complaint.category_id) if session and complaint.category_id else None
+    if category and (category.sensitive or category.identity_hiding):
+        result.userId = ""
+        citizen = complaint.user
+        for key in ("title", "description", "locationAddress", "duration", "officerNotes",
+                    "locationCity", "locationArea", "locationWard"):
+            value = getattr(result, key)
+            if value:
+                setattr(result, key, guard.redact(value, citizen))
+    return result
+
+
 def to_officer_complaint_out(complaint: Complaint) -> OfficerComplaintOut:
-    base = to_complaint_summary_out(complaint)
-    citizen_name = complaint.user.full_name if complaint.user else "Citizen"
+    base = staff_summary(complaint)
+    citizen_name = complaint.user.full_name if base.userId and complaint.user else "—"
     return OfficerComplaintOut(**base.model_dump(), citizenName=citizen_name,
                                transferRequested=complaint.transfer_requested,
                                evidenceIds=[item.id for item in complaint.evidence])
@@ -104,7 +119,7 @@ def _to_submission_response(
 
 
 async def classify_text(db: Session, payload: TextClassificationRequest,
-                        settings: Settings) -> TextClassification | None:
+                        settings: Settings) -> TextClassification | ClassificationNotice | None:
     # Suppress identity extraction even for guests. Only routing fields are returned.
     try:
         result = await grievance_ai_adapter.extract_text_grievance(
@@ -112,8 +127,10 @@ async def classify_text(db: Session, payload: TextClassificationRequest,
             authenticated=True, settings=settings)
     except HTTPException as exc:
         if exc.status_code in (502, 503, 504):
-            return None
+            return ClassificationNotice(securityNotice="filtered") if guard.scan(payload.description)[1] else None
         raise
+    if result.securityNotice == "review":
+        return ClassificationNotice(securityNotice="review")
     g = result.grievance
     if not g or not isinstance(g.category_id, str) or not result.complaintFields.preferredDepartmentId:
         return None
@@ -127,7 +144,8 @@ async def classify_text(db: Session, payload: TextClassificationRequest,
     if (not department or department.department_name != row.responsible_department
             or DEPARTMENTS.get(row.responsible_department_id) != (department.department_name, slug)):
         return None
-    return TextClassification(categoryId=row.category_id, category=row.category,
+    return TextClassification(securityNotice=result.securityNotice, reviewDescription=result.reviewDescription,
+                              categoryId=row.category_id, category=row.category,
                               subcategory=row.subcategory, preferredDepartmentId=slug,
                               officialDepartmentId=row.responsible_department_id)
 
@@ -189,6 +207,7 @@ def persist_complaint_submission(
                 "Complaint was already registered for this submission.",
             )
 
+    reasons = guard.submission(payload)
     _validate_category(db, payload)
     for attempt in range(3):
         complaint_id = _generate_complaint_id()
@@ -200,6 +219,7 @@ def persist_complaint_submission(
                 complaint_id=complaint_id,
                 idempotency_key=payload.idempotencyKey,
             )
+            guard.audit(payload.inputMethod + "Submit", reasons, "filtered", complaint_id, db)
             db.commit()
             db.refresh(complaint)
             return _to_submission_response(
@@ -250,10 +270,29 @@ def initiate_guest_complaint_submission(
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(seconds=settings.pending_submission_expiry_seconds)
     mobile_number = payload.citizenSnapshot.mobileNumber
+    reasons = guard.submission(payload)
     _validate_category(db, payload)
     payload_json = payload.model_dump(mode="json")
+    if reasons:
+        payload_json["_guard"] = sorted(reasons)
 
     try:
+        # A lost initiate response must not issue a second OTP for the same draft.
+        from models.auth import OtpVerification
+        prior = pending_submission_repository.get_by_mobile_and_idempotency(
+            db, mobile_number, payload.idempotencyKey, for_update=True)
+        if (prior and prior.otp_id and not prior.completed_complaint_id
+                and prior.expires_at > now and prior.payload_json == payload_json):
+            code = db.get(OtpVerification, prior.otp_id)
+            if (code and not code.consumed_at and code.expires_at > now
+                    and code.attempt_count < code.max_attempts):
+                return GuestComplaintInitiateResponse(
+                    submissionToken=str(prior.submission_token),
+                    expiresInSeconds=int((code.expires_at-now).total_seconds()),
+                    resendCooldownSeconds=max(0, settings.otp_resend_cooldown_seconds -
+                                              int((now-code.last_sent_at).total_seconds())),
+                    deliveryMode="sms" if settings.sms_provider == "http_webhook" else "dev_local_file",
+                    message="Verification code already sent.")
         pending = pending_submission_repository.create_or_refresh_pending(
             db,
             mobile_number=mobile_number,
@@ -351,6 +390,8 @@ def verify_guest_and_submit_complaint(
     )
 
     draft = GuestComplaintInitiateRequest.model_validate(pending.payload_json)
+    reasons = guard.submission(draft)
+    reasons.update(set(pending.payload_json.get("_guard", [])) & guard.RULES.keys())
     _validate_category(db, draft)
     snapshot = draft.citizenSnapshot
 
@@ -441,6 +482,7 @@ def verify_guest_and_submit_complaint(
         if complaint is None:
             raise SQLAlchemyError("Failed to create complaint record.")
 
+        guard.audit(draft.inputMethod + "Submit", reasons, "filtered", complaint.complaint_id, db)
         pending.completed_complaint_id = complaint.complaint_id
         pending.completed_user_id = target_user.user_id
         db.commit()
@@ -507,17 +549,15 @@ def get_authorized_complaint(
         )
 
     if current_user.role == "admin":
-        return to_complaint_summary_out(complaint)
+        return staff_summary(complaint)
 
     if current_user.role == "officer":
-        if (
-            current_user.department_id
-            and complaint.department_id == current_user.department_id
-        ):
-            return to_complaint_summary_out(complaint)
+        if complaint_repository.officer_cases(db, current_user).filter(
+                Complaint.complaint_id == complaint_id).first():
+            return staff_summary(complaint)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to access complaints from another department.",
+            detail="Complaint outside your assigned scope.",
         )
 
     # Citizen role: strictly own complaints only
@@ -543,9 +583,9 @@ def get_officer_department_complaints(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Officer account has no assigned department.",
         )
-    rows = complaint_repository.list_complaints_by_department(
-        db, current_user.department_id
-    )
+    from sqlalchemy.orm import joinedload
+    rows = complaint_repository.officer_cases(db, current_user).options(
+        joinedload(Complaint.user)).order_by(Complaint.created_at.desc()).all()
     return [to_officer_complaint_out(c) for c in rows]
 
 

@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "JanSetu Civic Grievance Portal API"
+    app_name: str = "CivicResolve Civic Grievance Portal API"
+    map_reverse_url: str = "https://nominatim.openstreetmap.org/reverse"
     app_version: str = "0.3.0-phase2b"
     api_prefix: str = "/api"
     environment: Literal["development", "staging", "production"] = "development"
@@ -66,6 +67,7 @@ class Settings(BaseSettings):
     qwen_model: str = "qwen3.5:4b"
     ai_request_timeout_seconds: int = 45
 
+    hotspot_key: Optional[SecretStr] = Field(default=None, validation_alias="GRIEVANCE_AI_HOTSPOT_ANALYSIS_KEY")
     historical_dev_mode: bool = Field(default=False, validation_alias="GRIEVANCE_AI_HISTORICAL_DEV_MODE")
     historical_sync_key: Optional[SecretStr] = Field(default=None, validation_alias="GRIEVANCE_AI_HISTORICAL_SYNC_KEY")
     historical_retrieval_key: Optional[SecretStr] = Field(default=None, validation_alias="GRIEVANCE_AI_HISTORICAL_RETRIEVAL_KEY")

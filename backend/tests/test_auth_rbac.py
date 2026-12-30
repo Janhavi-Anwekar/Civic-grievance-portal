@@ -50,6 +50,9 @@ def _cleanup_test_data() -> None:
             .all()
         ]
         if user_ids:
+            from models.escalation import Escalation
+            fixture_ids = db.query(Complaint.complaint_id).filter(Complaint.user_id.in_(user_ids))
+            db.query(Escalation).filter(Escalation.complaint_id.in_(fixture_ids)).delete(synchronize_session=False)
             db.query(Complaint).filter(Complaint.user_id.in_(user_ids)).delete(
                 synchronize_session=False
             )

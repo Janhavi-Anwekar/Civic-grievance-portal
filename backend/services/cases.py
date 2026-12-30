@@ -3,8 +3,10 @@ from datetime import datetime, timezone
 from fastapi import HTTPException
 
 from models.complaint import Complaint
+from models.case_task import Task
 from models.staff import Officer
 from services.staff import log
+from services import escalation
 from services.resolutions import FINAL, record_transition
 
 
@@ -20,11 +22,17 @@ def locked_case(db, cid, actor, claim=False):
     if officer:
         if officer.department_id != case.official_department_id or actor.department_id != case.department_id:
             raise HTTPException(403, "Outside assigned department.")
+        if case.escalation_level != officer.escalation_level or (claim and officer.escalation_level != 0):
+            raise HTTPException(403, "Outside responsibility level.")
         if claim:
             if case.assigned_officer_id or case.status in ("closed", "resolved", "rejected"):
                 raise HTTPException(409, "Complaint unavailable.")
+            if case.needs_intervention:
+                raise HTTPException(409, "Administrator intervention required.")
+            now = datetime.now(timezone.utc)
+            escalation.assign(db, case, officer, now)
             case.assigned_officer_id = officer.officer_id
-            case.assigned_at = datetime.now(timezone.utc)
+            case.assigned_at = now
             log(db, actor, "claimed", cid, case.status, "assigned")
             case.status = "assigned"
         elif case.assigned_officer_id != officer.officer_id:
@@ -32,7 +40,11 @@ def locked_case(db, cid, actor, claim=False):
     return case
 
 
-def update_status(db, actor, case, payload):
+def stage_status(db, actor, case, payload):
+    # Do not let a late resolution race the next deadline poll, including group submissions.
+    if (case.status not in escalation.TERMINAL and not case.needs_intervention
+            and case.service_due_at and case.service_due_at <= datetime.now(timezone.utc)):
+        raise HTTPException(409, "DEADLINE_PASSED")
     if payload.forwardToCoordination:
         if case.transfer_requested or case.status in ("closed", "resolved", "rejected"):
             raise HTTPException(409, "Transfer unavailable.")
@@ -44,15 +56,28 @@ def update_status(db, actor, case, payload):
         action = "status"
     previous = case.status
     if not payload.forwardToCoordination:
+        if payload.status in (*FINAL, "rejected") and db.query(Task).filter(
+                Task.complaint_id == case.complaint_id, Task.status != "completed").first():
+            raise HTTPException(409, "TASKS_INCOMPLETE")
         if previous in FINAL or payload.status in FINAL:
             description = payload.resolutionDescription
             if description is None:
                 description = payload.officerNotes  # Legacy status forms.
             record_transition(db, actor, case, payload.status, (description or "").strip())
+        if previous in escalation.TERMINAL and payload.status not in escalation.TERMINAL:
+            now = datetime.now(timezone.utc)
+            escalation.event(db, case, "reopen", now, case.escalation_level, case.assigned_officer_id,
+                             now + escalation.period(db, case), intervention=case.needs_intervention)
+        from services import followups
+        followups.transition(db, case, payload.status)
         case.status = payload.status
     if payload.officerNotes is not None and case.status not in FINAL:
         case.officer_notes = payload.officerNotes
     log(db, actor, action, case.complaint_id, previous, case.status)
+
+
+def update_status(db, actor, case, payload):
+    stage_status(db, actor, case, payload)
     db.commit()
     db.refresh(case)
     return case

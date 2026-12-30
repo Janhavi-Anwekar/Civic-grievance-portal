@@ -82,7 +82,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
                 result = await classify_text(db, payload, self.settings)
                 request.assert_awaited_once_with(self.settings, "/api/extract-grievance",
                                                  json={"text": payload.description, "language": language})
-                self.assertEqual(result.model_dump(), dict(categoryId="C003", category="Water Supply",
+                self.assertEqual(result.model_dump(exclude_none=True), dict(categoryId="C003", category="Water Supply",
                     subcategory="Pipeline leakage", preferredDepartmentId="water-supply", officialDepartmentId="D002"))
         for change in ({"category_id": None}, {"category_id": "C999"}, {"category": "Roads"},
                        {"responsible_department_id": "D003"}, {"classification_status": "unresolved"}):

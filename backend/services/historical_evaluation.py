@@ -9,7 +9,7 @@ from models.auth import AuthSession
 from models.complaint import Complaint
 from models.staff import Staff
 from models.user import User
-from services import demo_history, historical_dev
+from services import demo_history, historical_dev, grievance_guard
 from services.historical_client import HistoricalError, post
 from services.historical_release import allowed, digest, snapshot
 from services.rag_retrieval import query_for
@@ -29,7 +29,7 @@ def context(db, session_id, uid, cid):
         raise HTTPException(403, "Active officer session required")
     rows, officer = demo_history.visible(db, actor)
     case = db.get(Complaint, cid)
-    if (not case or case.assigned_officer_id != officer.officer_id
+    if (not case or case.escalation_level != officer.escalation_level or case.assigned_officer_id != officer.officer_id
             or case.official_department_id != officer.department_id or case.department_id != actor.department_id):
         raise HTTPException(403, "Assigned officer required")
     query = query_for(db, case)
@@ -96,6 +96,7 @@ def _evaluate(db, session_id, uid, cid, transport, empty):
         for hit in hits:
             gid = hit["grievance_id"]
             if (gid in local and versions.get(gid) == hit["document_version"]
+                    and grievance_guard.check_history(local[gid][0])
                     and allowed(active.manifest, gid, safe)):
                 items.append(demo_history.present(local[gid], hit["score"]))
                 if len(items) == DISPLAY_LIMIT:

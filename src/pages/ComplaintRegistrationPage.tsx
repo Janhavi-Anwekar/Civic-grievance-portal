@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorState } from '../components/CommonStates';
 import { StatusBadge } from '../components/StatusBadge';
+import { AddressPicker } from '../components/AddressPicker';
 import { VoiceInput } from '../components/VoiceInput';
 import { useApp } from '../context/AppContext';
 import { DEPARTMENTS } from '../mock-data/departments';
@@ -46,6 +47,11 @@ interface NavigationPrefillState {
 }
 
 export const ComplaintRegistrationPage: React.FC = () => {
+  const {user,authLoading}=useApp();
+  return authLoading ? null : <ComplaintDraft key={user?.id ?? 'guest'}/>;
+};
+
+const ComplaintDraft: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -226,6 +232,13 @@ export const ComplaintRegistrationPage: React.FC = () => {
     return Array.from(new Set([...missingKeys]));
   })();
 
+  const mapPicker = <AddressPicker language={step === 'review' ? inputLanguage : language}
+    onApply={address => {
+      setComplaintLocation(address);
+      setMissingVoiceFields(fields => fields.filter(field => field !== 'locationAddress'));
+      setErrors(previous => ({ ...previous, complaintLocation: '' }));
+    }}/>;
+
   const getFieldLabel = (key: string): string => {
     const translated = t(`complaintForm.fieldLabels.${key}`);
     return translated.startsWith('complaintForm.fieldLabels.') ? key : translated;
@@ -259,6 +272,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
     overwriteFields,
   });
 
+  const [securityNotice, setSecurityNotice] = useState('');
   const [routing, setRouting] = useState<'idle' | 'loading' | 'manual' | 'suggested'>('idle');
   const request = React.useRef<AbortController | null>(null);
   const originalDepartment = React.useRef('');
@@ -267,6 +281,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
   const stopRouting = () => {
     request.current?.abort();
     request.current = null;
+    setSecurityNotice('');
     setRouting('idle');
   };
 
@@ -285,14 +300,24 @@ export const ComplaintRegistrationPage: React.FC = () => {
     const controller = new AbortController();
     request.current = controller;
     setRouting('loading');
-    apiFetch<{ categoryId: string; category: string; subcategory: string; preferredDepartmentId: string } | null>(
+    apiFetch<{
+      securityNotice?: 'filtered' | 'review';
+      reviewDescription?: string;
+      categoryId?: string;
+      category?: string;
+      subcategory?: string;
+      preferredDepartmentId?: string;
+    } | null>(
       '/api/complaints/classify-text', {
         method: 'POST', signal: controller.signal,
         body: JSON.stringify({ description: description.trim(), inputLanguage }),
       }
     ).then(suggestion => {
       if (controller.signal.aborted) return;
-      if (!suggestion || (preferredDepartmentId && preferredDepartmentId !== suggestion.preferredDepartmentId)) {
+      if (suggestion?.securityNotice) setSecurityNotice(suggestion.securityNotice === 'review' ? 'check' : 'notice');
+      if (suggestion?.reviewDescription) setDescription(suggestion.reviewDescription);
+      if (!suggestion?.categoryId || !suggestion.category || !suggestion.subcategory || !suggestion.preferredDepartmentId ||
+          (preferredDepartmentId && preferredDepartmentId !== suggestion.preferredDepartmentId)) {
         setRouting('manual');
         return;
       }
@@ -302,8 +327,13 @@ export const ComplaintRegistrationPage: React.FC = () => {
       setSubcategory(suggestion.subcategory);
       setPreferredDepartmentId(suggestion.preferredDepartmentId);
       setRouting('suggested');
-    }).catch(() => {
-      if (!controller.signal.aborted) setRouting('manual');
+    }).catch(error => {
+      if (!controller.signal.aborted) {
+        if (error instanceof ComplaintApiError && error.validationMessages.includes('GRIEVANCE_DETAILS_REQUIRED')) {
+          setSecurityNotice('details');
+        }
+        setRouting('manual');
+      }
     });
   };
 
@@ -316,6 +346,74 @@ export const ComplaintRegistrationPage: React.FC = () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
+
+  const key = 'js:unfinished:' + (user?.id ?? 'guest');
+  const [pending,setPending] = useState(false);
+  const snapshot = {
+    fullName, mobileNumber, email, age, gender, preferredLanguage, inputMethod, inputLanguage, title, categoryId, category, subcategory, description, complaintLocation, durationOfProblem, affectedCount, preferredDepartmentId, idempotencyKey, guestSubmissionToken, otpDeliveryMode,
+    step, files:attachments.length>0, time:Date.now(), queued:pending || isSubmitting
+  };
+  const [saved,setSaved] = useState<typeof snapshot | null>(() => {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (draft?.idempotencyKey && Date.now()-draft.time < 86400000) return draft;
+      sessionStorage.removeItem(key);
+    } catch { /* Private browsing can disable storage. */ }
+    return null;
+  });
+  const [storageFailed,setStorageFailed] = useState(false);
+  const [reattach,setReattach] = useState(false);
+  const attempts = React.useRef(0);
+  const busy = React.useRef(false);
+  const hasDraft = Boolean(title || description || complaintLocation || durationOfProblem ||
+    category || subcategory || affectedCount || (!user && (fullName || mobileNumber || email || age)));
+  const serialized = JSON.stringify({...snapshot,time:0});
+  useEffect(()=>{
+    if (saved) return;
+    try {
+      if (!hasDraft || step==='success') sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify({...JSON.parse(serialized),time:Date.now()}));
+    } catch { setStorageFailed(true); }
+  },[serialized,saved,hasDraft,key,step]);
+
+  function resume(){
+    if (!saved) return;
+    setFullName(saved.fullName);
+    setMobileNumber(saved.mobileNumber);
+    setEmail(saved.email);
+    setAge(saved.age);
+    setGender(saved.gender);
+    setPreferredLanguage(saved.preferredLanguage);
+    setInputMethod(saved.inputMethod);
+    setInputLanguage(saved.inputLanguage);
+    setTitle(saved.title);
+    setCategoryId(saved.categoryId);
+    setCategory(saved.category);
+    setSubcategory(saved.subcategory);
+    setDescription(saved.description);
+    setComplaintLocation(saved.complaintLocation);
+    setDurationOfProblem(saved.durationOfProblem);
+    setAffectedCount(saved.affectedCount);
+    setPreferredDepartmentId(saved.preferredDepartmentId);
+    setIdempotencyKey(saved.idempotencyKey);
+    setGuestSubmissionToken(saved.guestSubmissionToken);
+    setOtpDeliveryMode(saved.otpDeliveryMode);
+    setReattach(saved.files);
+    if(saved.queued && saved.step==='review' && !saved.files && saved.inputMethod==='text') setPending(true);
+    setStep(saved.step==='otp' && saved.guestSubmissionToken ? 'otp' :
+      saved.step==='review' && !saved.files ? 'review' : 'form');
+    setSaved(null);
+  }
+
+  function failedSubmission(err:unknown){
+    if(err instanceof ComplaintApiError && (err.isNetworkError || [502,503,504].includes(err.status ?? 0))){
+      attempts.current++;
+      setPending(true);
+    } else {
+      setPending(false);
+      handleApiError(err);
+    }
+  }
 
   const buildPayloadObject = () => ({
     citizenSnapshot: user
@@ -348,7 +446,10 @@ export const ComplaintRegistrationPage: React.FC = () => {
 
   const handleApiError = (err: unknown) => {
     if (err instanceof ComplaintApiError) {
-      if (err.isNetworkError) {
+      if (err.validationMessages.includes('GRIEVANCE_DETAILS_REQUIRED')) {
+        setSubmitError(t('guard.details'));
+        setIsEditingReview(true);
+      } else if (err.isNetworkError) {
         setSubmitError(t('complaintForm.networkUnavailable'));
       } else if (err.validationMessages.length > 0) {
         setSubmitError(err.validationMessages.join(' | '));
@@ -361,7 +462,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
   };
 
   const handleConfirmSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || busy.current) return;
     if (!validateForm()) {
       setIsEditingReview(true);
       setSubmitError(t('complaintForm.missingExtractedTitle'));
@@ -373,6 +474,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
       suggestRouting();
       return;
     }
+    busy.current=true;
     setIsSubmitting(true);
     setSubmitError('');
     setIsEditingReview(false);
@@ -384,6 +486,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
         setSubmittedRecord(complaint);
         setAckMessage(acknowledgement.acknowledgement);
         setStep('success');
+        setPending(false);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else {
         const dispatch = await complaintService.initiateGuestComplaint({
@@ -397,24 +500,27 @@ export const ComplaintRegistrationPage: React.FC = () => {
         setGuestOtp('');
         setOtpInfoMessage('');
         setStep('otp');
+        setPending(false);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     } catch (err) {
-      handleApiError(err);
+      failedSubmission(err);
     } finally {
+      busy.current=false;
       setIsSubmitting(false);
     }
   };
 
-  const handleVerifyGuestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSubmitting) return;
+  const handleVerifyGuestOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (isSubmitting || busy.current) return;
     const cleanedOtp = guestOtp.trim();
     if (!/^\d{6}$/.test(cleanedOtp)) {
       setSubmitError(t('complaintForm.otpStep.invalidFormat'));
       return;
     }
 
+    busy.current=true;
     setIsSubmitting(true);
     setSubmitError('');
     const payload = buildPayloadObject();
@@ -427,13 +533,31 @@ export const ComplaintRegistrationPage: React.FC = () => {
       setSubmittedRecord(created);
       setAckMessage(ack.acknowledgement);
       setStep('success');
+      setPending(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
-      handleApiError(err);
+      failedSubmission(err);
     } finally {
+      busy.current=false;
       setIsSubmitting(false);
     }
   };
+
+  function retry(){
+    if (busy.current || isSubmitting) return;
+    if(step==='otp') void handleVerifyGuestOtp();
+    else void handleConfirmSubmit();
+  }
+
+  const retryRef=React.useRef(retry);
+  useEffect(()=>{retryRef.current=retry;});
+  useEffect(()=>{
+    if(!pending || isSubmitting) return;
+    const online=()=>retryRef.current();
+    window.addEventListener('online',online);
+    const timer=navigator.onLine ? window.setTimeout(online, Math.min(30000,1500*2**Math.min(attempts.current,5))) : undefined;
+    return ()=>{window.removeEventListener('online',online);window.clearTimeout(timer);};
+  },[pending,isSubmitting]);
 
   const handleResendGuestOtp = async () => {
     if (otpCooldown > 0 || !guestSubmissionToken || isSubmitting) return;
@@ -460,6 +584,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
     if (!voiceExtractedOnce) setInputLanguage(voiceLang);
 
     const { citizenFields, complaintFields, missingFields, validationErrors } = extracted;
+    if (extracted.securityNotice) setSecurityNotice(extracted.securityNotice === 'review' ? 'check' : 'notice');
 
     // Never overwrite authenticated DB user profile from voice extraction.
     // Backend already merges existing valid fields and updates only missing or explicitly targeted fields.
@@ -551,6 +676,8 @@ export const ComplaintRegistrationPage: React.FC = () => {
     setDurationOfProblem('');
     setAffectedCount('');
     setAttachments([]);
+    attempts.current=0;
+    setReattach(false);
     setIdempotencyKey(createDraftIdempotencyKey());
     setGuestSubmissionToken('');
     setGuestOtp('');
@@ -681,6 +808,18 @@ export const ComplaintRegistrationPage: React.FC = () => {
         </p>
       </div>
 
+      {saved && <div className="space-y-3 rounded-xl border bg-white p-4">
+        <p>{t('continuity.found')}</p>
+        <button className="rounded-lg bg-teal-700 px-4 py-2 text-white" onClick={resume}>{t('continuity.resume')}</button>
+        <button className="mx-4 underline" onClick={()=>setSaved(null)}>{t('continuity.discard')}</button>
+      </div>}
+      {!saved && hasDraft && <p role="status" className="mb-3 text-sm text-slate-700">
+        {t(storageFailed?'continuity.storage':'continuity.saved')} {reattach && t('continuity.files')}
+      </p>}
+      {pending && <div role="status" className="sticky top-0 z-10 mb-3 rounded-lg bg-amber-100 p-3">
+        {t('continuity.pending')} <button className="font-bold underline" disabled={isSubmitting} onClick={retry}>{t('continuity.retry')}</button>
+      </div>}
+      <fieldset disabled={pending || isSubmitting} hidden={!!saved} className="min-w-0">
       {/* Stepper */}
       <div className="mt-6 grid grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-white p-2 text-xs font-semibold">
         <div
@@ -1051,6 +1190,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                               onChange={(e) => setComplaintLocation(e.target.value)}
                               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                             />
+                            {mapPicker}
                             {errors.complaintLocation && (
                               <p className="mt-1 text-xs text-rose-600">{errors.complaintLocation}</p>
                             )}
@@ -1639,6 +1779,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                         fieldBorder('locationAddress')
                       }`}
                     />
+                    {mapPicker}
                     {errors.complaintLocation && (
                       <p className="mt-1 text-xs text-rose-600">
                         {errors.complaintLocation}
@@ -1789,6 +1930,9 @@ export const ComplaintRegistrationPage: React.FC = () => {
             </button>
           </div>
 
+          {securityNotice && <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            {t('guard.' + securityNotice)}
+          </p>}
           {inputMethod === 'text' && routing !== 'idle' && (
             <div role="status" className="mt-4 text-sm text-slate-700">
               {routing === 'loading' ? (
@@ -2015,6 +2159,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                       onChange={(e) => setComplaintLocation(e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     />
+                    {mapPicker}
                     {errors.complaintLocation && (
                       <p className="mt-1 text-xs text-rose-600">{errors.complaintLocation}</p>
                     )}
@@ -2088,6 +2233,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
                     <div>
                       <dt className="text-xs text-slate-500">{t('complaintForm.complaintLocation')}</dt>
                       <dd className="font-medium text-slate-900">{complaintLocation}</dd>
+                      <dd>{mapPicker}</dd>
                     </div>
                     <div>
                       <dt className="text-xs text-slate-500">{t('complaintForm.duration')}</dt>
@@ -2191,7 +2337,6 @@ export const ComplaintRegistrationPage: React.FC = () => {
                 setSubmitError('');
                 if (routing === 'loading') stopRouting();
                 setIsEditingReview(false);
-                setIdempotencyKey(createDraftIdempotencyKey());
                 setStep('form');
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
@@ -2324,6 +2469,7 @@ export const ComplaintRegistrationPage: React.FC = () => {
           </div>
         </form>
       )}
+      </fieldset>
     </div>
   );
 };

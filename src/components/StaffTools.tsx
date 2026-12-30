@@ -1,3 +1,6 @@
+import { Escalations } from './Escalations';
+import { Hotspot, HotspotDemo } from './Hotspot';
+import { Tasks, useTasks } from './Tasks';
 import { Link } from 'react-router-dom';
 import { useResolutions } from '../services/useResolutions';
 import { ResolutionHistory } from './ResolutionReview';
@@ -67,9 +70,55 @@ export function StaffLogin() {
 }
 
 interface Entry { id:number; employee_id:string; action:string; complaint_id:string; previous:string; current:string; created_at:string }
-interface Officer { employee:string; name:string; department:string; active:boolean; pending:boolean; designation:string; jurisdiction:string }
+interface Officer { level:number; employee:string; name:string; department:string; active:boolean; pending:boolean; designation:string; jurisdiction:string }
 export interface Department { code:string; slug:string; name:string; scope:string; jurisdiction:string }
 interface Invite { employee:string; token?:string }
+
+type SecurityIncident = {
+  id: number;
+  createdAt: string;
+  source: string;
+  outcome: string;
+  reasons: string[];
+  complaintId?: string;
+};
+
+function SecurityIncidents({ revision }: { revision: number }) {
+  const { t } = useTranslation();
+  const [rows, setRows] = useState<SecurityIncident[]>([]);
+  const [before, setBefore] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    apiFetch<SecurityIncident[]>('/api/staff/security-incidents' + (before ? '?before=' + before : ''),
+      { signal: controller.signal, cache: 'no-store' })
+      .then(data => {
+        if (!controller.signal.aborted) { setRows(data); setFailed(false); }
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [revision, before, refresh]);
+
+  return <details className={box}>
+    <summary className="cursor-pointer font-bold">{t('guard.title')}</summary>
+    <button type="button" className={secondary} onClick={() => { setBefore(0); setRefresh(v => v + 1); }}>
+      {t('staff.refresh')}
+    </button>
+    {failed ? <p role="alert">{t('staff.error')}</p> : !rows.length && <p>{t('guard.empty')}</p>}
+    {rows.map(row => <div key={row.id} className="space-y-1 border-t border-slate-200 py-2">
+      <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+        <time>{new Date(row.createdAt).toLocaleString()}</time>
+        <span>{t('guard.' + row.source)}</span>
+        {row.complaintId && <strong>{row.complaintId}</strong>}
+      </div>
+      <strong className="text-amber-900">{t('guard.' + row.outcome)}</strong>
+      <p>{row.reasons.map(code => t('guard.reason.' + code)).join(' · ')}</p>
+    </div>)}
+    {rows.length === 50 && <button type="button" className={secondary}
+      onClick={() => setBefore(rows[rows.length - 1].id)}>{t('staff.more')}</button>}
+  </details>;
+}
 
 export function History({ revision = 0 }: {revision?:number}) {
   const { t } = useTranslation();
@@ -128,6 +177,9 @@ export function StaffManagement({updated}: {updated:()=>void}) {
   const [invite,setInvite] = useState<Invite>();
   const [revision,refresh] = useState(0);
   const resolutions = useResolutions(revision);
+  const board = useTasks(revision);
+  const [expanded,setExpanded] = useState<Record<string,boolean>>({});
+  const alerts = board.rows.filter(r=>r.escalated);
   const pending = new Set(resolutions.rows.filter(r=>r.status==='pending').map(r=>r.complaintId));
   const privacy = new Set(resolutions.rows.filter(r=>r.problem).map(r=>r.complaintId));
   const [queue,setQueue] = useState('');
@@ -152,11 +204,18 @@ export function StaffManagement({updated}: {updated:()=>void}) {
       if(result.token)setInvite(result);
       await refreshComplaints();updated();refresh(v=>v+1);setMessage('staff.done');
       return true;
-    } catch {setMessage('staff.error');return false;}
+    } catch {setMessage((data as {action?:string})?.action==='rank'?'sla.rankError':path.endsWith('/assign')?'sla.assignError':'staff.error');return false;}
     finally {setBusy(false);}
   }
   return <section translate="no" className="my-5 space-y-4">
     {message && <p role="status" className="sticky top-2 z-10 rounded-lg bg-slate-100 p-2 text-sm">{t(message)}</p>}
+    <Escalations admin revision={revision}/>
+    <HotspotDemo/>
+    {board.failed && <p role="alert">{t('tasks.error')}</p>}
+    {alerts.length>0 && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+      <strong>{t('tasks.alert')}</strong>
+      {alerts.map(r=><p key={r.id}>{r.cid} · #{r.id} {r.title} · {r.employee}</p>)}
+    </div>}
     {invite && <div className={box} role="alert">
       <strong>{invite.employee}</strong><p>{t('staff.invite')}</p>
       <code className="block break-all">{invite.token}</code>
@@ -182,6 +241,10 @@ export function StaffManagement({updated}: {updated:()=>void}) {
           <strong>{o.employee} · {o.name}</strong> · {o.designation} · {o.jurisdiction} · {dept && title(dept)}
           <p>{t(!o.active?'staff.inactive':o.pending?'staff.waiting':'staff.active')} · {t('staff.all')} {cases.length} · {t('status.resolved')} {cases.filter(c=>c.status==='resolved').length}</p>
           <div className="flex flex-wrap gap-2">
+            <label>{t('sla.rank')} <select value={o.level} className={secondary} disabled={busy}
+              onChange={e=>void run('officers/'+o.employee,{action:'rank',level:Number(e.target.value)},'PATCH')}>
+              {[0,1,2].map(level=><option key={level} value={level}>{t('sla.level'+level)}</option>)}
+            </select></label>
             {[o.active?'suspend':'restore','reset'].map(action=><button key={action} className={secondary} disabled={busy||(action==='reset'&&(!o.active||!!invite))} onClick={()=>run('officers/'+o.employee,{action},'PATCH')}>{t('staff.'+action)}</button>)}
             <select aria-label={t('staff.department')} className="max-w-full rounded-lg border border-slate-200" value={target[o.employee]||o.department} onChange={e=>setTarget({...target,[o.employee]:e.target.value})}>{options}</select>
             <button className={secondary} disabled={busy||!target[o.employee]||target[o.employee]===o.department} onClick={()=>run('officers/'+o.employee,{action:'move',department:target[o.employee]},'PATCH')}>{t('staff.move')}</button>
@@ -206,11 +269,18 @@ export function StaffManagement({updated}: {updated:()=>void}) {
         const dept=directory.find(d=>d.slug===c.departmentId);
         const department=target[c.id]??dept?.code??'';
         const path='cases/'+c.id;
-        return <details key={c.id} className="border-t border-slate-200 py-3">
+        return <details key={c.id} className="border-t border-slate-200 py-3" onToggle={e=>{
+          const open=e.currentTarget.open;
+          setExpanded(prev=>({...prev,[c.id]:open}));
+        }}>
           <summary className="cursor-pointer">{c.id} · {c.title} · {dept?title(dept):t('common.pendingAssignment')} · {c.assignedEmployee||t('common.notAssigned')} · {t('status.'+c.status)} {c.transferRequested&&t('staff.pending')} {pending.has(c.id)&&t('resolution.pending')}</summary>
           <Link className="text-teal-800 underline" to={'/profile/complaints/' + encodeURIComponent(c.id)}>View complaint details</Link>
           <p className="my-2">{c.description} · {c.location.address}</p>
           <p>{c.category[language]} · {c.subcategory[language]} · {c.officerNotes}</p>
+          {expanded[c.id] && !['resolved','closed','rejected'].includes(c.status) && !c.transferRequested &&
+            <Hotspot key={[c.id,language,c.lastUpdatedAt,revision].join(':')} cid={c.id}/>}
+          <Tasks board={board} cid={c.id} team={officers} closed={['resolved','closed','rejected'].includes(c.status)}
+            departments={Object.fromEntries(directory.map(d=>[d.code,title(d)]))}/>
           <form className="my-3 flex flex-wrap gap-2" onSubmit={e=>{
             e.preventDefault();const employee=new FormData(e.currentTarget).get('employee')||null;
             void run(path+'/assign',{department,employee});
@@ -218,7 +288,7 @@ export function StaffManagement({updated}: {updated:()=>void}) {
             <select className={input} aria-label={t('staff.department')} required value={department} onChange={e=>setTarget({...target,[c.id]:e.target.value})}><option value="">—</option>{options}</select>
             <select key={department} name="employee" className={input} aria-label={t('staff.employee')} defaultValue={c.assignedEmployee||''}>
               <option value="">{t('staff.inbox')}</option>
-              {officers.filter(o=>o.department===department&&o.active&&!o.pending).map(o=><option key={o.employee} value={o.employee}>{o.employee} · {o.name}</option>)}
+              {officers.filter(o=>o.department===department&&o.active&&!o.pending).map(o=><option key={o.employee} value={o.employee}>{o.employee} · {o.name} · {t('sla.level'+o.level)}</option>)}
             </select>
             <button className={button} disabled={busy}>{t('staff.assign')}</button>
             {c.transferRequested&&<button type="button" className={secondary} onClick={()=>run(path+'/assign',{department,decline:true})}>{t('staff.decline')}</button>}
@@ -234,7 +304,8 @@ export function StaffManagement({updated}: {updated:()=>void}) {
             void run(path+'/status',data,'PATCH').then(saved=>{if(saved)form.reset();});
           }}>
             <select key={c.status} name="status" className={input} defaultValue={c.status} aria-label={t('officer.updateStatus')}>
-              {['submitted','under_review','in_progress','awaiting_citizen','resolved','closed','rejected'].map(s=><option key={s} value={s}>{t('status.'+s)}</option>)}
+              {['submitted','under_review','in_progress','awaiting_citizen','resolved','closed','rejected'].map(s=><option key={s} value={s}
+                disabled={['resolved','closed','rejected'].includes(s)&&board.rows.some(r=>r.cid===c.id&&r.status!=='completed')}>{t('status.'+s)}</option>)}
             </select>
             <label>{t('resolution.details')}
             <textarea className={input} name="officerNotes" required maxLength={1500} placeholder={t('officer.resolutionNoteLabel')}/></label>
@@ -245,6 +316,7 @@ export function StaffManagement({updated}: {updated:()=>void}) {
         </details>;
       })}
     </details>
+    <SecurityIncidents revision={revision}/>
     <History revision={revision}/>
   </section>;
 }

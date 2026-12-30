@@ -1,3 +1,5 @@
+import { CitizenCheck } from '../components/CitizenCheck';
+import { Dispute } from '../components/Escalations';
 import { HistoricalSuggestions } from '../components/HistoricalSuggestions';
 import React, { useEffect, useState } from 'react';
 import {
@@ -23,7 +25,8 @@ import type { Complaint } from '../types/complaint';
 export const ComplaintDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { t } = useTranslation();
-  const { user, language, complaints } = useApp();
+  const { user, language, complaints, refreshComplaints } = useApp();
+  const [reopened,setReopened]=useState('');
 
   const staff = user?.role === 'admin' || user?.role === 'officer';
   const backPath = staff ? '/' + user.role : '/profile';
@@ -36,6 +39,7 @@ export const ComplaintDetailsPage: React.FC = () => {
   useEffect(() => {
     if (!id || !user) return;
     let active = true;
+    setFetchedComplaint(null);
     setLoading(true);
     setFetchError('');
     complaintService
@@ -55,9 +59,11 @@ export const ComplaintDetailsPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [id, user]);
+  }, [id, user, reopened]);
 
-  const complaint = fetchedComplaint ?? localMatch;
+  const complaint = user?.role==='officer'
+    ? (fetchedComplaint?.id===id && !fetchError ? fetchedComplaint : null)
+    : fetchedComplaint ?? localMatch;
 
   if (loading && !complaint) {
     return (
@@ -252,6 +258,11 @@ export const ComplaintDetailsPage: React.FC = () => {
         </ol>
       </section>
 
+      {reopened===id && <p role="status" className="text-teal-800">{t('sla.reopened')}</p>}
+      {!staff && complaint.id===id && <CitizenCheck key={complaint.id} cid={complaint.id}/>}
+      {!staff && complaint.id===id && ['resolved','closed'].includes(complaint.status) &&
+        <Dispute key={complaint.id} cid={complaint.id} version={complaint.lastUpdatedAt}
+          done={()=>{setReopened(complaint.id);void refreshComplaints();}}/>}
       {staff && complaint.id === id &&
         !complaint.transferRequested && !['resolved', 'closed', 'rejected'].includes(complaint.status) && (
           <HistoricalSuggestions key={[user.id, complaint.id, complaint.categoryId, complaint.departmentId,

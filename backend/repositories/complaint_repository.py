@@ -3,6 +3,7 @@ import uuid
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from models.complaint import Complaint
+from models.staff import Officer
 from models.user import User
 from services.department_ids import OFFICIAL_IDS
 from schemas.complaint import ComplaintSubmissionRequest
@@ -54,6 +55,8 @@ def create_complaint_for_user(
     )
     db.add(complaint)
     db.flush()
+    from services.escalation import period
+    complaint.service_due_at = complaint.created_at + period(db, complaint)
     return complaint
 
 
@@ -131,13 +134,14 @@ def list_complaints_by_user(db: Session, user_id: uuid.UUID) -> list[Complaint]:
     )
 
 
-def list_complaints_by_department(db: Session, department_id: str) -> list[Complaint]:
-    return (
-        db.query(Complaint)
-        .options(joinedload(Complaint.user))
-        .filter(Complaint.department_id == department_id)
-        .order_by(Complaint.created_at.desc())
-        .all()
+def officer_cases(db: Session, actor: User):
+    """Duty officers share routine work. Escalations belong to their named recipient."""
+    return db.query(Complaint).join(Officer, Officer.department_id == Complaint.official_department_id).filter(
+        Officer.user_id == actor.user_id,
+        Complaint.department_id == actor.department_id,
+        Complaint.department_id.isnot(None),
+        Complaint.escalation_level == Officer.escalation_level,
+        (Officer.escalation_level == 0) | (Complaint.assigned_officer_id == Officer.officer_id),
     )
 
 

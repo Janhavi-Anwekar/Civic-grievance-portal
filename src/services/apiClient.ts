@@ -94,7 +94,7 @@ export async function apiFetch<T>(
     if (response.status === 401 && requestSession && requestSession === inMemoryCsrfToken &&
         /^\/api\/(admin|officer|staff)\//.test(path) &&
         !/^\/api\/staff\/(login|enroll)(?:[/?]|$)/.test(path)) {
-      window.dispatchEvent(new Event('jansetu:staff-session-ended'));
+      window.dispatchEvent(new Event('civicresolve:staff-session-ended'));
     }
     let messages: string[] = [];
     try {

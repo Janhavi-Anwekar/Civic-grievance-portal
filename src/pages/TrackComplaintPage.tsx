@@ -1,3 +1,5 @@
+import { CitizenCheck } from '../components/CitizenCheck';
+import { Dispute } from '../components/Escalations';
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Lock, SearchCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +21,8 @@ export const TrackComplaintPage: React.FC = () => {
   const [mobileNumber, setMobileNumber] = useState(searchParams.get('mobile') ?? '');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [verifiedMobile,setVerifiedMobile] = useState('');
+  const [reopened,setReopened] = useState('');
   const [verifiedComplaint, setVerifiedComplaint] = useState<Complaint | null>(null);
 
   const normalizeMobileDigits = (raw: string): string => {
@@ -52,6 +56,7 @@ export const TrackComplaintPage: React.FC = () => {
           cleanedId,
           cleanedMobile
         );
+        setVerifiedMobile(cleanedMobile);
         setVerifiedComplaint(result);
       } catch (err) {
         if (err instanceof ApiError) {
@@ -230,6 +235,13 @@ export const TrackComplaintPage: React.FC = () => {
             </div>
           </dl>
 
+          {verifiedMobile && <CitizenCheck key={verifiedComplaint.id} cid={verifiedComplaint.id} mobile={verifiedMobile}/>}
+          {reopened===verifiedComplaint.id && <p role="status" className="text-teal-800">{t('sla.reopened')}</p>}
+          {['resolved','closed'].includes(verifiedComplaint.status) && verifiedMobile &&
+            <Dispute key={verifiedComplaint.id} cid={verifiedComplaint.id} mobile={verifiedMobile}
+              version={verifiedComplaint.lastUpdatedAt} done={()=>{
+                setReopened(verifiedComplaint.id);void runVerification(verifiedComplaint.id,verifiedMobile);
+              }}/>}
           {verifiedComplaint.nextActionNote && (
             <div className="mt-5 rounded-xl border border-slate-200 bg-[#F6F8FB] p-4">
               <p className="text-xs font-semibold text-slate-500">

@@ -1,3 +1,4 @@
+import { ReminderInbox } from '../components/CitizenCheck';
 import React, { useMemo, useState } from 'react';
 import {
   Edit3,
@@ -302,6 +303,7 @@ export const UserProfilePage: React.FC = () => {
         )}
       </section>
 
+      {user.role==='citizen' && <ReminderInbox key={user.id}/>}
       {/* B. My Previous Complaints */}
       <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">

@@ -14,6 +14,7 @@ class Staff(Base):
 
 class Officer(Base):
     __tablename__ = "officers"
+    escalation_level = sa.Column(sa.SmallInteger, nullable=False, server_default="0")
     officer_id = sa.Column(sa.UUID, primary_key=True)
     user_id = sa.Column(sa.UUID, sa.ForeignKey("staff_accounts.user_id"), nullable=False, unique=True)
     department_id = sa.Column(sa.String(4), sa.ForeignKey("departments.department_id"), nullable=False, index=True)

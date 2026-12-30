@@ -4,11 +4,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+from services.escalation import lifespan
 from api.admin import router as admin_router
 from api.staff import router as staff_router
 from api.demo_history import router as demo_history_router
 from api.auth import router as auth_router
 from api.complaints import router as complaints_router
+from api.followups import router as followups_router
+from api.disputes import router as disputes_router
+from api.maps import router as maps_router
 from api.health import router as health_router
 from api.officer import router as officer_router
 from api.voice import router as voice_router
@@ -18,6 +22,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.app_name,
     version=settings.app_version,
     docs_url="/api/docs",
@@ -57,9 +62,12 @@ def runtime_config_exception_handler(_request: Request, exc: RuntimeError) -> JS
 
 
 app.include_router(health_router)
+app.include_router(maps_router, prefix=settings.api_prefix)
 app.include_router(staff_router, prefix=settings.api_prefix)
 app.include_router(demo_history_router, prefix=settings.api_prefix)
 app.include_router(auth_router, prefix=settings.api_prefix)
+app.include_router(followups_router, prefix=settings.api_prefix)
+app.include_router(disputes_router, prefix=settings.api_prefix)
 app.include_router(complaints_router, prefix=settings.api_prefix)
 app.include_router(officer_router, prefix=settings.api_prefix)
 app.include_router(admin_router, prefix=settings.api_prefix)

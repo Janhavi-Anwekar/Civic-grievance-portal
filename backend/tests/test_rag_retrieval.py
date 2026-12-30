@@ -21,7 +21,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                       responsible_department_id="D003", responsible_department="Sanitation Department",
                       sensitive=False, identity_hiding=False, auto_resolution_allowed=True)
         self.case = NS(category_id="C006", category=self.cat.category, subcategory=self.cat.subcategory,
-                       department_id="sanitation", official_department_id="D003", assigned_officer_id=1,
+                       department_id="sanitation", official_department_id="D003", assigned_officer_id=1, escalation_level=0,
                        description="PRIVATE", status="assigned", transfer_requested=False)
         dept = NS(department_id="D003", department_name="Sanitation Department")
         self.db = Mock()
@@ -67,7 +67,7 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 (self.case,"status","closed"),(self.case,"department_id","other")]:
             with patch.object(obj, attr, value):
                 self.assertIsNone(rag.query_for(self.db,self.case))
-        officer = NS(officer_id=2,department_id="D003")
+        officer = NS(officer_id=2,department_id="D003",escalation_level=0)
         self.db.query.return_value.filter_by.return_value.first.return_value = officer
         actor = NS(role="officer",user_id=2,department_id="sanitation")
         for role in ("citizen","officer"):
@@ -75,6 +75,9 @@ class RetrievalTests(unittest.IsolatedAsyncioTestCase):
                 rag.recommendations(self.db,actor,"new",BackgroundTasks())
             self.assertEqual(exc.exception.status_code,403)
         officer.officer_id = 1
+        with patch.object(officer, "escalation_level", 1), self.assertRaises(HTTPException) as exc:
+            rag.recommendations(self.db, actor, "new", BackgroundTasks())
+        self.assertEqual(exc.exception.status_code, 403)
         with patch.object(rag,"get_settings",return_value=self.cfg):
             self.assertEqual(rag.recommendations(self.db,actor,"new",BackgroundTasks())["status"],"loading")
         self.cfg.rag_retrieval_key = self.cfg.rag_sync_key

@@ -9,7 +9,7 @@ from db.session import get_db
 from models.user import User
 from schemas.auth import OtpDispatchResponse
 from schemas.complaint import (
-    TextClassification, TextClassificationRequest,
+    ClassificationNotice, TextClassification, TextClassificationRequest,
     ComplaintSubmissionRequest,
     ComplaintSubmissionResponse,
     ComplaintSummaryOut,
@@ -25,7 +25,7 @@ from services import complaint_service, rag_retrieval
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
 
 
-@router.post("/classify-text", response_model=TextClassification | None)
+@router.post("/classify-text", response_model=TextClassification | ClassificationNotice | None, response_model_exclude_none=True)
 async def classify_text(payload: TextClassificationRequest, db: Session = Depends(get_db),
                         settings: Settings = Depends(get_settings)):
     return await complaint_service.classify_text(db, payload, settings)

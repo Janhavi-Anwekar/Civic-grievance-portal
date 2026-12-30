@@ -51,6 +51,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const { i18n } = useTranslation();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const complaintRequest = React.useRef(0);
   const [complaints, setComplaints] = useState<Complaint[]>(() =>
     complaintService.loadInitial()
   );
@@ -63,12 +64,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const onSessionEnded = () => {
       if (user?.role !== 'admin' && user?.role !== 'officer') return;
       setCsrfToken(null);
+      complaintRequest.current++;
       setStaffSessionEnded(true);
       setUser(null);
       setComplaints([]);
     };
-    window.addEventListener('jansetu:staff-session-ended', onSessionEnded);
-    return () => window.removeEventListener('jansetu:staff-session-ended', onSessionEnded);
+    window.addEventListener('civicresolve:staff-session-ended', onSessionEnded);
+    return () => window.removeEventListener('civicresolve:staff-session-ended', onSessionEnded);
   }, [user]);
 
   const language = (i18n.language as LanguageCode) || 'en';
@@ -78,15 +80,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [language]);
 
   const loadComplaintsForUser = useCallback(async (profile: UserProfile | null) => {
+    const request=++complaintRequest.current;
     if (!profile) {
       setComplaints(complaintService.loadInitial());
       return;
     }
     try {
       const rows = await complaintService.fetchRoleComplaints(profile);
-      setComplaints(rows);
+      if(request===complaintRequest.current)setComplaints(rows);
     } catch {
-      // Keep current list if transient network error occurs
+      if(profile.role==='officer' && request===complaintRequest.current)setComplaints([]);
     }
   }, []);
 
@@ -122,6 +125,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setAuthenticatedSession = async (profile: UserProfile) => {
     setStaffSessionEnded(false);
+    setComplaints([]);
     setUser(profile);
     setPortalLanguage(profile.preferredLanguage);
     await loadComplaintsForUser(profile);
@@ -152,6 +156,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = async () => {
     await authService.logoutSession();
+    complaintRequest.current++;
     setUser(null);
     setComplaints(complaintService.loadInitial());
   };
@@ -164,7 +169,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const ack = await complaintService.submitComplaintToApi(payload);
     const created = complaintService.buildComplaintFromApiAck(payload, ack, user);
-    setComplaints((prev) => [created, ...prev]);
+    setComplaints((prev) => [created, ...prev.filter(item=>item.id!==created.id)]);
 
     const newNotification: AppNotification = {
       id: `notif-${Date.now()}`,

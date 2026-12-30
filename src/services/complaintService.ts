@@ -8,6 +8,22 @@ import type {
 } from '../types/complaint';
 import type { UserProfile, UserRole } from '../types/user';
 import { ApiError, apiFetch } from './apiClient';
+
+// Only the three replay-safe submission calls feed the offline queue.
+async function sendDraft<T>(path:string, options:RequestInit):Promise<T>{
+  const controller=new AbortController();
+  const timeout=window.setTimeout(()=>controller.abort(),30000);
+  try {
+    return await apiFetch<T>(path,{...options,signal:controller.signal});
+  } catch(error) {
+    if(error instanceof TypeError || controller.signal.aborted) {
+      throw new ApiError('Submission interrupted.',{isNetworkError:true});
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
 import { mapBackendUser } from './authService';
 
 function classification(value?: string | null) {
@@ -171,7 +187,7 @@ export const complaintService = {
       })),
     };
 
-    return apiFetch<ComplaintSubmissionAck>('/api/complaints/submit', {
+    return sendDraft<ComplaintSubmissionAck>('/api/complaints/submit', {
       method: 'POST',
       body: JSON.stringify(sanitizedPayload),
     });
@@ -189,7 +205,7 @@ export const complaintService = {
       })),
     };
 
-    return apiFetch<GuestInitiateResponse>('/api/complaints/guest/initiate', {
+    return sendDraft<GuestInitiateResponse>('/api/complaints/guest/initiate', {
       method: 'POST',
       body: JSON.stringify(sanitizedPayload),
     });
@@ -199,7 +215,7 @@ export const complaintService = {
     submissionToken: string,
     otp: string
   ): Promise<ComplaintSubmissionAck> {
-    return apiFetch<ComplaintSubmissionAck>('/api/complaints/guest/verify-and-submit', {
+    return sendDraft<ComplaintSubmissionAck>('/api/complaints/guest/verify-and-submit', {
       method: 'POST',
       body: JSON.stringify({ submissionToken, otp }),
     });

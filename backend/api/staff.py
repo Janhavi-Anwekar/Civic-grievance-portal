@@ -1,6 +1,6 @@
 from uuid import UUID
 from pydantic import StrictBool
-from services import resolutions, rag_retrieval
+from services import resolutions, rag_retrieval, case_tasks, hotspots, hotspot_client
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -10,10 +10,11 @@ from sqlalchemy.orm import Session
 
 from fastapi import UploadFile
 from services.cases import locked_case, update_status
+from services import duplicate_resolution, escalation
 from schemas.complaint import OfficerComplaintUpdateRequest
 from models.department import Department
 from api.auth import _set_session_cookie
-from api.dependencies import require_roles, require_roles_with_csrf
+from api.dependencies import require_roles, require_roles_with_csrf, get_current_session_and_user
 from config.settings import get_settings
 from db.session import get_db
 from models.auth import AuthSession
@@ -70,12 +71,26 @@ def officers(db: Session = Depends(get_db), admin=Depends(require_roles("admin")
     rows = db.query(Officer, Staff, User).join(Staff, Officer.user_id == Staff.user_id).join(
         User, User.user_id == Staff.user_id).order_by(Staff.employee_id)
     return [dict(employee=a.employee_id, name=u.full_name, department=o.department_id,
-                 active=u.is_active, pending=bool(a.activation_hash), designation=o.designation,
+                 active=u.is_active, pending=bool(a.activation_hash), level=o.escalation_level, designation=o.designation,
                  jurisdiction=o.jurisdiction) for o, a, u in rows]
 
 
+@router.get("/escalations")
+def escalation_board(response: Response, db: Session = Depends(get_db), actor=Depends(reader)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return escalation.dashboard(db, actor)
+
+
+@router.get("/escalations/demo/{step}")
+def simulated_deadline(step: int, actor=Depends(require_roles("admin"))):
+    if not 0 <= step <= 3:
+        raise HTTPException(422, "Invalid step")
+    return escalation.demo(step)
+
+
 class Manage(BaseModel):
-    action: Literal["suspend", "restore", "reset", "move"]
+    action: Literal["suspend", "restore", "reset", "move", "rank"]
+    level: int | None = Field(None, ge=0, le=2, strict=True)
     department: str | None = None
 
 
@@ -90,7 +105,14 @@ def manage(employee: str, data: Manage, response: Response, db: Session = Depend
     result = {"employee": employee}
     if data.action == "move" and data.department == officer.department_id:
         raise HTTPException(409, "Officer already assigned to this department.")
-    if data.action == "move":
+    if data.action == "rank":
+        if data.level is None:
+            raise HTTPException(422, "Rank required.")
+        if db.query(Complaint).filter(Complaint.assigned_officer_id == officer.officer_id,
+                Complaint.status.notin_(escalation.TERMINAL)).first():
+            raise HTTPException(409, "Reassign active complaints before changing rank.")
+        officer.escalation_level = data.level
+    elif data.action == "move":
         if data.department not in DEPARTMENTS:
             raise HTTPException(422, "Invalid department.")
         user.department_id = DEPARTMENTS[data.department][1]
@@ -105,26 +127,96 @@ def manage(employee: str, data: Manage, response: Response, db: Session = Depend
     if data.action in ("move", "suspend"):
         for case in db.query(Complaint).filter_by(assigned_officer_id=officer.officer_id).filter(
                 Complaint.status.notin_(["closed", "resolved", "rejected"])).with_for_update():
+            escalation.release(db, case, now)
             case.assigned_officer_id = case.assigned_at = None
             case.status = "under_review"
             staff.log(db, admin, "released", case.complaint_id, employee)
         db.query(AuthSession).filter_by(user_id=user.user_id, revoked_at=None).update({"revoked_at": now})
     officer.updated_at = now
-    staff.log(db, admin, data.action, previous=employee, current=officer.department_id)
+    staff.log(db, admin, data.action, previous=employee, current=str(data.level) if data.action == "rank" else officer.department_id)
     db.commit()
     return result
+
+
+@router.get("/security-incidents")
+def security_incidents(response: Response, before: int | None = None,
+                       db: Session = Depends(get_db), admin=Depends(require_roles("admin"))):
+    response.headers["Cache-Control"] = "no-store"
+    rows = db.query(Activity).filter(Activity.employee_id == "SYSTEM", Activity.action.in_(
+        ("security_filtered", "security_clarify", "security_review", "security_excluded")))
+    if before:
+        rows = rows.filter(Activity.id < before)
+    return [dict(id=r.id, createdAt=r.created_at, source=r.previous, outcome=r.action[9:],
+                 reasons=r.current.split(","), complaintId=r.complaint_id)
+            for r in rows.order_by(Activity.id.desc()).limit(50)]
 
 
 @router.get("/activity")
 def history(before: int | None = None, db: Session = Depends(get_db), actor=Depends(reader)):
     employee = db.get(Staff, actor.user_id).employee_id
-    query = db.query(Activity)
+    query = db.query(Activity).filter(Activity.employee_id != "SYSTEM")
     if actor.role == "officer":
         query = query.filter_by(employee_id=employee)
     if before:
         query = query.filter(Activity.id < before)
-    return {"employee": employee, "rows": query.order_by(Activity.id.desc()).limit(100).all()}
+    level = db.query(Officer.escalation_level).filter_by(user_id=actor.user_id).scalar() if actor.role == "officer" else None
+    return {"employee": employee, "level": level, "rows": query.order_by(Activity.id.desc()).limit(100).all()}
 
+
+
+@router.get("/hotspots/demo")
+def hotspot_demo(actor=Depends(reader)):
+    return hotspots.comparison()
+
+
+@router.get("/cases/{cid}/hotspot")
+def hotspot(cid: str, response: Response, db: Session = Depends(get_db), actor=Depends(reader)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return hotspots.current(db, actor, cid)[0]
+
+
+@router.post("/cases/{cid}/hotspot/analyze")
+def hotspot_explanation(cid: str, response: Response, language: hotspots.Language = "en",
+                        db: Session = Depends(get_db), actor=Depends(writer),
+                        session=Depends(get_current_session_and_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return hotspot_client.explain(db, actor, session[0].session_id, cid, language)
+
+
+@router.post("/cases/{cid}/hotspot/review")
+def hotspot_review(cid: str, data: hotspots.Decision, response: Response,
+                   db: Session = Depends(get_db), actor=Depends(writer)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return hotspots.review(db, actor, cid, data)
+
+
+@router.get("/tasks")
+def tasks(response: Response, db: Session = Depends(get_db), actor=Depends(reader)):
+    response.headers["Cache-Control"] = "no-store"
+    return case_tasks.visible(db, actor)
+
+
+@router.post("/cases/{cid}/tasks", status_code=201)
+def add_task(cid: str, data: case_tasks.NewTask, db: Session = Depends(get_db), actor=Depends(manager)):
+    return case_tasks.create(db, actor, cid, data)
+
+
+@router.patch("/cases/{cid}/tasks/{tid}")
+def change_task(cid: str, tid: int, data: case_tasks.Change, db: Session = Depends(get_db), actor=Depends(writer)):
+    return case_tasks.change(db, actor, cid, tid, data)
+
+
+@router.get("/cases/{cid}/duplicates")
+def duplicates(cid: str, response: Response, db: Session = Depends(get_db),
+               actor=Depends(require_roles("officer"))):
+    response.headers["Cache-Control"] = "private, no-store"
+    return duplicate_resolution.preview(db, actor, cid)
+
+
+@router.post("/cases/{cid}/resolve-group")
+def resolve_group(cid: str, data: duplicate_resolution.Confirmation, db: Session = Depends(get_db),
+                  actor=Depends(require_roles_with_csrf("officer"))):
+    return duplicate_resolution.resolve(db, actor, cid, data)
 
 
 @router.post("/cases/{cid}/claim")
@@ -162,6 +254,7 @@ def assign(cid: str, data: Assignment, db: Session = Depends(get_db), actor=Depe
         previous = case.official_department_id or "-"
         if case.assigned_officer:
             previous += " " + case.assigned_officer.account.employee_id
+        escalation.assign(db, case, officer, datetime.now(timezone.utc))
         case.official_department_id = data.department
         case.department_id = DEPARTMENTS[data.department][1]
         case.assigned_officer_id = officer.officer_id if officer else None

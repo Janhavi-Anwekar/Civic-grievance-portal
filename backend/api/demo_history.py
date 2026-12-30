@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import AwareDatetime, BaseModel, Field, StrictBool
 from sqlalchemy.orm import Session
 
-from services import historical_release, historical_evaluation
+from services import historical_release, historical_evaluation, grievance_guard
 from api.dependencies import get_current_session_and_user, require_roles, require_roles_with_csrf
 from db.session import get_db
 from models.demo_history import DemoHistory
@@ -105,7 +105,7 @@ def recommend(cid: str, db: Session = Depends(get_db), actor=Depends(reader)):
 def detail(grievance_id: str, db: Session = Depends(get_db), actor=Depends(reader)):
     rows, _ = history.visible(db, actor)
     row = rows.filter(DemoHistory.grievance_id == grievance_id).first()
-    if not row:
+    if not row or not grievance_guard.check_history(row[0]):
         raise HTTPException(404, "Demo record not found.")
     return history.present(row)
 

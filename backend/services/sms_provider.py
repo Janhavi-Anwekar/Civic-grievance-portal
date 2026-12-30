@@ -38,7 +38,7 @@ class ConfiguredHttpSmsProvider(SmsProvider):
                 json={
                     "to": mobile_number,
                     "purpose": purpose,
-                    "message": f"Your JanSetu verification OTP is {otp}. Valid for 5 minutes.",
+                    "message": f"Your CivicResolve verification OTP is {otp}. Valid for 5 minutes.",
                 },
                 timeout=10.0,
             )

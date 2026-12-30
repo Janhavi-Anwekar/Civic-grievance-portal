@@ -89,6 +89,8 @@ class GrievanceClassification(BaseModel):
 
 
 class VoiceExtractResponse(BaseModel):
+    reviewDescription: str | None = Field(default=None, exclude=True)
+    securityNotice: Literal["filtered", "review"] | None = None
     grievance: GrievanceClassification | None = None
     citizenFields: ExtractedCitizenFields
     complaintFields: ExtractedComplaintFields

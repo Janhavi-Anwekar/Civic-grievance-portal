@@ -226,9 +226,13 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
       setPendingAudio(null);
       setTranscript(text);
       setUploadConfirmation(t('voice.uploadSuccess'));
+      if (response.extraction?.securityNotice) {
+        setVoiceNotice(t(response.extraction.securityNotice === 'review' ? 'guard.check' : 'guard.notice'));
+      }
     } catch (err) {
       if (err instanceof VoiceApiError) {
-        setVoiceNotice(err.isNetworkError || err.status === 503 ? t('voice.aiUnavailable') : err.message);
+        setVoiceNotice(err.validationMessages.includes('GRIEVANCE_DETAILS_REQUIRED') ? t('guard.details')
+          : err.isNetworkError || err.status === 503 ? t('voice.aiUnavailable') : err.message);
       } else {
         setVoiceNotice(t('voice.uploadFailed'));
       }
@@ -316,6 +320,7 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
     } catch (err) {
       if (err instanceof VoiceApiError) {
         setVoiceNotice(
+          err.validationMessages.includes('GRIEVANCE_DETAILS_REQUIRED') ? t('guard.details') :
           err.status === 503 || err.isNetworkError
             ? `${t('voice.aiUnavailable')} (${err.message})`
             : err.message

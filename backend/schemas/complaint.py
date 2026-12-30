@@ -74,7 +74,13 @@ class TextClassificationRequest(BaseModel):
     inputLanguage: LanguageCode
 
 
+class ClassificationNotice(BaseModel):
+    securityNotice: Literal["filtered", "review"]
+
+
 class TextClassification(BaseModel):
+    reviewDescription: str | None = None
+    securityNotice: Literal["filtered", "review"] | None = None
     categoryId: str
     category: str
     subcategory: str

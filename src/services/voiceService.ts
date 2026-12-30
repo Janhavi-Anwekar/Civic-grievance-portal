@@ -51,6 +51,7 @@ export interface VoiceExtractionContext {
 }
 
 export interface VoiceExtractResult {
+  securityNotice?: "filtered" | "review" | null;
   grievance?: {
     category_id: string | number | null;
     category: string | null;

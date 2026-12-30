@@ -13,6 +13,7 @@ from models.department import Department
 from models.staff import Officer
 from services.department_ids import DEPARTMENTS
 from services.rag_retrieval import query_for
+from services.grievance_guard import check_history
 
 STEPS = {
     "strong": "compare_action",
@@ -76,7 +77,7 @@ def search(db, actor, q, category_id, department_id, status, limit, offset):
                           (History.status, status)):
         if value:
             rows = rows.filter(column == value)
-    return [present(r) for r in rows.order_by(History.grievance_id).offset(offset).limit(limit)]
+    return [present(r) for r in rows.order_by(History.grievance_id).offset(offset).limit(limit) if check_history(r[0])]
 
 
 def tokens(value):
@@ -89,7 +90,7 @@ def recommendations(db, actor, cid):
     case = db.get(Complaint, cid)
     if not case:
         raise HTTPException(404, "Complaint not found.")
-    if officer and (case.assigned_officer_id != officer.officer_id
+    if officer and (case.escalation_level != officer.escalation_level or case.assigned_officer_id != officer.officer_id
                     or case.official_department_id != officer.department_id
                     or case.department_id != actor.department_id):
         raise HTTPException(403, "Assigned officer required.")
@@ -111,6 +112,8 @@ def recommendations(db, actor, cid):
     unique = {}
     for row in candidates.yield_per(100):
         h = row[0]
+        if not check_history(h):
+            continue
         key = (h.sanitized_problem, h.classification, h.status, h.resolution_text, h.citizen_feedback)
         if key not in unique or rank(row) < rank(unique[key]):
             unique[key] = row

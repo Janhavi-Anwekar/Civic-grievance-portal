@@ -56,7 +56,8 @@ def record_transition(db, actor, case, status, description):
     if current and current.verification_status in ("pending", "verified"):
         current.verification_status = "invalidated"
         current.invalidated_at = now
-        log(db, actor, "resolution_invalidated", case.complaint_id)
+        if actor is not None:  # Citizen disputes have their own escalation event.
+            log(db, actor, "resolution_invalidated", case.complaint_id)
     case.resolved_at = now if status in FINAL else None
     if status in FINAL:
         db.add(Resolution(
@@ -151,7 +152,7 @@ def history(db, actor):
     if not admin:
         query = query.join(Officer, Officer.officer_id == Complaint.assigned_officer_id).filter(
             Officer.user_id == actor.user_id, Officer.department_id == Complaint.official_department_id,
-            Complaint.department_id == actor.department_id)
+            Complaint.escalation_level == Officer.escalation_level, Complaint.department_id == actor.department_id)
     rows = []
     seen = set()
     for row, case in query.order_by(Resolution.complaint_id, Resolution.resolution_version.desc()):

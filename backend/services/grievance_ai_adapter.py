@@ -12,6 +12,7 @@ from schemas.voice import (
     GrievanceClassification, KNOWN_DEPARTMENT_IDS, VoiceContext, VoiceExtractRequest,
     VoiceExtractResponse, VoiceTranscribeResponse,
 )
+from services import grievance_guard as guard
 from services.department_ids import DEPARTMENTS, OFFICIAL_IDS
 from services.qwen_service import validate_and_normalize_extraction
 from services.whisper_service import receive_voice_upload
@@ -101,8 +102,29 @@ def map_grievance_fields(data: dict, authenticated: bool) -> dict:
 
 
 def _extract(data: dict, transcript: str, context: VoiceContext,
-             authenticated: bool) -> VoiceExtractResponse:
+             authenticated: bool, source: str, detected: bool = False) -> VoiceExtractResponse:
+    transcript, local = guard.scan(transcript)
+    if local and len(transcript) < 3:
+        guard.reject(source, local)
+    upstream = guard.assessment(data)
+    excerpt = guard.cleaned_excerpt(data, transcript) if upstream else None
+    if source == "text" and upstream and not excerpt:
+        upstream.add("review")
+    flags = local | upstream
     mapped = map_grievance_fields(data, authenticated)
+    for group in mapped.values():
+        for key, value in group.items():
+            if isinstance(value, str):
+                cleaned, reasons = guard.scan(value)
+                flags.update(reasons)
+                if reasons:
+                    group[key] = cleaned or None
+    if "review" in flags:
+        # Uncertain AI output cannot determine routing. Preserve the citizen's report.
+        for field in ("category", "subcategory", "preferredDepartmentId"):
+            mapped["complaint"][field] = None
+    if flags:
+        guard.audit(source, flags, "review" if "review" in flags else "filtered")
     try:
         grievance = GrievanceClassification.model_validate(data["grievance"])
     except ValidationError:
@@ -133,7 +155,11 @@ def _extract(data: dict, transcript: str, context: VoiceContext,
         existing_complaint=existing,
         target_fields=context.targetFields, overwrite_fields=overwrite,
     )
-    result.grievance = grievance
+    if "review" not in flags and source == "text":
+        result.reviewDescription = excerpt
+    result.grievance = None if "review" in flags else grievance
+    if flags or detected:
+        result.securityNotice = "review" if "review" in flags else "filtered"
     if refresh:
         for field in sorted(linked):
             if getattr(context.existingComplaint, field) and not getattr(result.complaintFields, field):
@@ -144,7 +170,7 @@ def _extract(data: dict, transcript: str, context: VoiceContext,
     result.provider = "grievance_ai"
     questions = data.get("follow_up_questions", [])
     if not authenticated and isinstance(questions, list):
-        result.followUpQuestions = [q for q in questions if isinstance(q, str)]
+        result.followUpQuestions = [q for q in questions if isinstance(q, str) and not guard.scan(q)[1]]
     return result
 
 
@@ -163,14 +189,22 @@ async def process_voice_grievance(audio_file: UploadFile, language: LanguageCode
         raise HTTPException(502, INVALID)
     return VoiceTranscribeResponse(
         transcript=transcript.strip(), detectedLanguage=language, provider="grievance_ai",
-        extraction=_extract(data, transcript.strip(), context, authenticated),
+        extraction=_extract(data, transcript.strip(), context, authenticated, "voice"),
     )
 
 
 async def extract_text_grievance(payload: VoiceExtractRequest, authenticated: bool,
                                  settings: Settings) -> VoiceExtractResponse:
-    body = {"text": payload.transcript, "language": payload.spokenLanguage}
-    if payload.previousText and payload.previousText.strip() != payload.transcript:
-        body["previous_text"] = payload.previousText
+    source = "correction" if payload.targetFields or payload.overwriteFields else (
+        "followUp" if payload.previousText else "text")
+    clean, flags = guard.scan(payload.transcript)
+    previous, previous_flags = guard.scan(payload.previousText)
+    flags.update(previous_flags)
+    if flags and len(clean) < 3:
+        guard.reject(source, flags)
+    guard.audit(source, flags, "filtered")
+    body = {"text": clean, "language": payload.spokenLanguage}
+    if previous and previous.strip() != clean:
+        body["previous_text"] = previous
     data = await _request(settings, "/api/extract-grievance", json=body)
-    return _extract(data, payload.transcript, payload, authenticated)
+    return _extract(data, clean, payload, authenticated, source, bool(flags))
