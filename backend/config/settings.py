@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     # Pending guest complaint submissions
     pending_submission_expiry_seconds: int = 900
 
+    # Incident matching defaults and calibration notes in INCIDENTS.md.
+    incident_radius_m: float = Field(default=150, ge=10, le=5000)
+    incident_window_minutes: int = Field(default=180, ge=10, le=720)
+    incident_semantic_floor: float = Field(default=0.78, ge=0, le=1)
+    incident_auto_score: float = Field(default=0.86, ge=0, le=1)
+    incident_review_score: float = Field(default=0.60, ge=0, le=1)
+    incident_embedding_url: str | None = None
+    incident_embedding_key: SecretStr | None = None
+
     # Remote AI services (external machines only; never run local models here)
     whisper_api_url: Optional[str] = None
     whisper_api_key: Optional[str] = None

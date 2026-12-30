@@ -38,6 +38,7 @@ export { ApiError as ComplaintApiError };
 
 export interface BackendComplaintSummary {
   categoryId?: string | null;
+  needsIntervention?: boolean;
   assignedEmployee?: string | null;
   transferRequested?: boolean;
   evidenceIds?: number[];
@@ -107,6 +108,7 @@ function mapBackendComplaint(
     category: classification(row.category),
     subcategory: classification(row.subcategory),
     departmentId: row.departmentId ?? null,
+    needsIntervention: row.needsIntervention,
     assignedEmployee: row.assignedEmployee ?? undefined,
     transferRequested: row.transferRequested,
     evidenceIds: row.evidenceIds,
@@ -374,8 +376,8 @@ export const complaintService = {
             mr: ack.acknowledgement,
           },
         },
-        { step: 'reviewed', completed: false },
-        { step: 'assigned', completed: false },
+        { step: 'reviewed', completed: ack.status === 'assigned' },
+        { step: 'assigned', completed: ack.status === 'assigned' },
         { step: 'in_progress', completed: false },
         { step: 'resolution_updated', completed: false },
         { step: 'resolved', completed: false },

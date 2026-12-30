@@ -77,7 +77,7 @@ assert loser.patch(status,json={"status":"resolved","officerNotes":"Done"}).stat
 assert owner.patch(status,json={"status":"in_progress"}).status_code==200
 assert owner.post(path+"/evidence",files={"file":("sample.png",bytes.fromhex("89504e470d0a1a0a"))}).status_code==200
 assert owner.patch(status,json={"status":"under_review","forwardToCoordination":True}).status_code==200
-assert admin.post(path+"/assign",json={"department":"D003"}).status_code==200
+assert admin.post(path+"/assign",json={"department":"D003","reason":"Correct department"}).status_code==200
 assert owner.patch(status,json={"status":"resolved"}).status_code==403
 assert other.post(path+"/claim").status_code==200
 with Session() as db:
@@ -184,7 +184,7 @@ print("PASS department isolation, concurrent claims, ownership, evidence, transf
 assert len(admin.get("/api/staff/directory").json())==20
 assert admin.patch("/api/staff/directory/D009",json={"scope":"Sample","jurisdiction":"Sample"}).status_code==200
 assert one.patch("/api/staff/directory/D009",json={"scope":"Sample","jurisdiction":"Sample"}).status_code==403
-assert admin.post("/api/staff/cases/TEST-CASE-0/assign",json={"department":"D009"}).status_code==200
+assert admin.post("/api/staff/cases/TEST-CASE-0/assign",json={"department":"D009","reason":"Initial manual routing"}).status_code==200
 assert admin.get("/api/admin/complaints").status_code==200
 assert admin.post("/api/staff/officers",json=dict(**details(1),department="D002")).status_code==409
 assert admin.patch("/api/staff/officers/"+emp,json={"action":"restore"}).status_code==200

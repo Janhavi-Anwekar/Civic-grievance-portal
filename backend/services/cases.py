@@ -33,7 +33,9 @@ def locked_case(db, cid, actor, claim=False):
             escalation.assign(db, case, officer, now)
             case.assigned_officer_id = officer.officer_id
             case.assigned_at = now
-            log(db, actor, "claimed", cid, case.status, "assigned")
+            from services.assignment import destination
+            log(db, actor, "claimed", cid, destination(case.official_department_id),
+                destination(case.official_department_id, officer.account.employee_id))
             case.status = "assigned"
         elif case.assigned_officer_id != officer.officer_id:
             raise HTTPException(409, "Only the assigned officer can update this complaint.")

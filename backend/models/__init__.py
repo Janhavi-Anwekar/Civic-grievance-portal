@@ -1,5 +1,6 @@
 from models.auth import AuthRateLimit, AuthSession, OtpVerification
 from models.category import Category
+from models.incident import Member, Decision
 from models.hotspot import HotspotReview
 from models.escalation import Escalation
 from models.case_task import Task, TaskEvent, Dependency
@@ -12,7 +13,7 @@ from models.user import User
 from models.staff import Activity, Evidence, Officer, Staff
 
 __all__ = [
-    "HotspotReview", "Escalation",
+    "Member", "Decision", "HotspotReview", "Escalation",
     "User",
     "Staff", "Officer", "Activity", "Evidence",
     "DemoHistory", "Category", "ComplaintResolution",

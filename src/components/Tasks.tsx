@@ -7,6 +7,7 @@ interface EventRow {
 }
 interface Task {
   id:number; cid:string; title:string; employee:string; department:string; deadline:string;
+  primary?:boolean | null; sequence?:number; prerequisites?:number[];
   revision:number; status:string; escalated:boolean; waiting:number[]; history:EventRow[];
 }
 interface Member { employee:string; department:string; name:string; active:boolean; pending:boolean }
@@ -39,6 +40,7 @@ export function Tasks({board,cid,team,departments={},closed=false}:{
   const [error,setError] = useState(false);
   const [actions,setActions] = useState<Record<number,string>>({});
   const rows = board.rows.filter(r=>!cid || r.cid===cid);
+  if (cid) rows.sort((a,b)=>(a.sequence ?? 1)-(b.sequence ?? 1) || a.id-b.id);
   const label = (key:string)=>t('tasks.'+key);
   const owners = (exclude?:string)=><select className={field} aria-label={label('owner')} required name="employee">
     <option value="">{label('owner')}</option>
@@ -90,6 +92,11 @@ export function Tasks({board,cid,team,departments={},closed=false}:{
       const action = actions[r.id]||'';
       const done = r.status==='completed';
       return <article key={r.id} className="space-y-2 break-words border-t border-slate-200 pt-3">
+        <p className="font-semibold text-teal-800">
+          {label('step')} {r.sequence ?? 1}
+          {r.primary != null && <span> · {label(r.primary ? 'lead' : 'support')}</span>}
+          {!!r.prerequisites?.length && <span> · {label('after')} {r.prerequisites.map(id=>'#'+id).join(', ')}</span>}
+        </p>
         <p><strong>{!cid && r.cid+' · '}#{r.id} {r.title}</strong> · {departments[r.department]||r.department} · {r.employee}</p>
         <p className={r.status==='blocked'?'text-amber-800':'text-teal-800'}>
           {label(r.status)} {r.waiting.map(id=>'#'+id).join(', ')} · {label('deadline')} {new Date(r.deadline).toLocaleString(i18n.language)}
@@ -101,7 +108,7 @@ export function Tasks({board,cid,team,departments={},closed=false}:{
               onChange={e=>setActions({...actions,[r.id]:e.target.value})}>
               <option value="">{label('action')}</option>
               {(r.escalated?['retain']:[
-                ...(r.status==='ready'?['start']:[]),...(!r.waiting.length?['complete']:[]),...(team?['transfer']:[])
+                ...(r.status==='ready' && !r.waiting.length?['start']:[]),...(!r.waiting.length?['complete']:[]),...(team?['transfer']:[])
               ]).map(k=><option key={k} value={k}>{label(k)}</option>)}
             </select>
             {action==='transfer' && owners(r.employee)}
@@ -112,7 +119,7 @@ export function Tasks({board,cid,team,departments={},closed=false}:{
           </form>}
         {team && <details><summary className="cursor-pointer underline">{label('history')}</summary>
           {r.history.map((e,i)=><p key={i} className="my-2">
-            {new Date(e.at).toLocaleString(i18n.language)} · {e.actor} · {label(e.action)} → {departments[e.department]} ({e.employee}) {e.note}
+            {new Date(e.at).toLocaleString(i18n.language)} · {e.actor==='SYSTEM'?t('staff.system'):e.actor} · {label(e.action)} → {departments[e.department]} ({e.employee}) {e.note}
           </p>)}
         </details>}
       </article>;

@@ -69,13 +69,14 @@ export interface ComplaintSubmissionAck {
   categoryId?: string | null;
   success: boolean;
   complaintId: string;
-  status: 'submitted';
+  status: 'submitted' | 'assigned';
   submittedAt: string;
   acknowledgement: string;
   departmentId: string | null;
 }
 
 export interface ComplaintLocation {
+  point?: {lat:number;lon:number};
   address: string;
   city?: string;
   area?: string;
@@ -107,6 +108,7 @@ export interface Complaint {
   urgency: UrgencyLevel;
   registeredAt: string;
   lastUpdatedAt: string;
+  needsIntervention?: boolean;
   assignedEmployee?: string;
   transferRequested?: boolean;
   evidenceIds?: number[];
@@ -121,6 +123,10 @@ export interface Complaint {
 }
 
 export interface NewComplaintSubmission {
+  occurredAt?: string;
+  approximateTime?: boolean;
+  infrastructureId?: string;
+  coordinationToken?: string;
   categoryId?: string | null;
   citizenSnapshot?: CitizenSnapshot;
   title?: string;

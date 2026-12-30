@@ -10,6 +10,7 @@ from config.settings import Settings
 from models.category import Category
 from models.department import Department
 from services.department_ids import DEPARTMENTS
+from services.assignment import automatic
 from models.complaint import Complaint
 from models.user import User
 from repositories import (
@@ -100,6 +101,7 @@ def to_officer_complaint_out(complaint: Complaint) -> OfficerComplaintOut:
     base = staff_summary(complaint)
     citizen_name = complaint.user.full_name if base.userId and complaint.user else "—"
     return OfficerComplaintOut(**base.model_dump(), citizenName=citizen_name,
+                               needsIntervention=bool(complaint.needs_intervention),
                                transferRequested=complaint.transfer_requested,
                                evidenceIds=[item.id for item in complaint.evidence])
 
@@ -110,7 +112,7 @@ def _to_submission_response(
     return ComplaintSubmissionResponse(
         success=True,
         complaintId=complaint.complaint_id,
-        status="submitted",
+        status="assigned" if complaint.status == "assigned" else "submitted",
         submittedAt=complaint.created_at.isoformat(),
         acknowledgement=acknowledgement,
         categoryId=complaint.category_id,
@@ -130,10 +132,10 @@ async def classify_text(db: Session, payload: TextClassificationRequest,
             return ClassificationNotice(securityNotice="filtered") if guard.scan(payload.description)[1] else None
         raise
     if result.securityNotice == "review":
-        return ClassificationNotice(securityNotice="review")
+        return ClassificationNotice(securityNotice="review", coordinationToken=result.coordinationToken)
     g = result.grievance
     if not g or not isinstance(g.category_id, str) or not result.complaintFields.preferredDepartmentId:
-        return None
+        return ClassificationNotice(securityNotice="review", coordinationToken="review") if result.coordinationToken else None
     row = db.get(Category, g.category_id)
     if (not row or row.responsible_department_id != g.responsible_department_id
             or row.category.casefold() != (g.category or "").strip().casefold()
@@ -144,7 +146,7 @@ async def classify_text(db: Session, payload: TextClassificationRequest,
     if (not department or department.department_name != row.responsible_department
             or DEPARTMENTS.get(row.responsible_department_id) != (department.department_name, slug)):
         return None
-    return TextClassification(securityNotice=result.securityNotice, reviewDescription=result.reviewDescription,
+    return TextClassification(coordinationToken=result.coordinationToken, securityNotice=result.securityNotice, reviewDescription=result.reviewDescription,
                               categoryId=row.category_id, category=row.category,
                               subcategory=row.subcategory, preferredDepartmentId=slug,
                               officialDepartmentId=row.responsible_department_id)
@@ -219,6 +221,7 @@ def persist_complaint_submission(
                 complaint_id=complaint_id,
                 idempotency_key=payload.idempotencyKey,
             )
+            automatic(db, complaint, payload.coordinationToken, filtered=bool(reasons))
             guard.audit(payload.inputMethod + "Submit", reasons, "filtered", complaint_id, db)
             db.commit()
             db.refresh(complaint)
@@ -482,6 +485,7 @@ def verify_guest_and_submit_complaint(
         if complaint is None:
             raise SQLAlchemyError("Failed to create complaint record.")
 
+        automatic(db, complaint, draft.coordinationToken, filtered=bool(reasons))
         guard.audit(draft.inputMethod + "Submit", reasons, "filtered", complaint.complaint_id, db)
         pending.completed_complaint_id = complaint.complaint_id
         pending.completed_user_id = target_user.user_id

@@ -55,6 +55,11 @@ def create_complaint_for_user(
     )
     db.add(complaint)
     db.flush()
+    from models.incident import Member
+    point = payload.location.point
+    db.add(Member(complaint_id=complaint_id, occurred_at=payload.occurredAt,
+                  approximate=payload.approximateTime, asset=(payload.infrastructureId or "").upper() or None,
+                  latitude=round(point.lat, 4) if point else None, longitude=round(point.lon, 4) if point else None))
     from services.escalation import period
     complaint.service_due_at = complaint.created_at + period(db, complaint)
     return complaint

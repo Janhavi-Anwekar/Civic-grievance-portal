@@ -51,6 +51,7 @@ export interface VoiceExtractionContext {
 }
 
 export interface VoiceExtractResult {
+  coordinationToken?: string | null;
   securityNotice?: "filtered" | "review" | null;
   grievance?: {
     category_id: string | number | null;

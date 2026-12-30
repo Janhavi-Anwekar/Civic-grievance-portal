@@ -48,7 +48,7 @@ def run():
 
     verify_scope(duty)
     assert supervisor.post("/api/staff/cases/"+cid+"/claim").status_code == 403
-    check(duty.post("/api/staff/cases/"+cid+"/claim"))
+    assert check(duty.get("/api/staff/escalations"))[0]["owner"] == team[0]["employee"]
     check(duty.patch("/api/officer/complaints/"+cid, json=dict(
         status="resolved", resolutionDescription="Repaired joint")))
     path = "/api/complaints/"+cid

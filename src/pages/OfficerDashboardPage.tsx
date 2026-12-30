@@ -16,6 +16,7 @@ import { StatusBadge, UrgencyBadge } from '../components/StatusBadge';
 import { useApp } from '../context/AppContext';
 import { DEPARTMENTS } from '../mock-data/departments';
 import { Escalations } from '../components/Escalations';
+import { IncidentPanel } from '../components/IncidentPanel';
 import { Hotspot, HotspotDemo } from '../components/Hotspot';
 import { Tasks, useTasks } from '../components/Tasks';
 import { History, EvidencePanel } from '../components/StaffTools';
@@ -74,7 +75,7 @@ export const OfficerDashboardPage: React.FC = () => {
   const escalated = level===1 || level===2;
   const mine = complaints.filter(c => c.assignedEmployee === employee);
   const scoped = level===0 ? complaints : escalated ? mine : [];
-  const inbox = scoped.filter(c => open(c.status) && (escalated || !c.assignedEmployee));
+  const inbox = scoped.filter(c => open(c.status) && (escalated || !c.assignedEmployee || c.assignedEmployee===employee));
   const groups = { all: scoped, inbox, mine, pending: scoped.filter(c => c.transferRequested) };
   const visible = groups[filter as keyof typeof groups];
   const selectedComplaint = visible.find(c => c.id === selectedId) ?? visible[0] ?? null;
@@ -322,11 +323,13 @@ export const OfficerDashboardPage: React.FC = () => {
 
               <p className="mt-4 text-sm">{selectedComplaint.assignedEmployee || t('common.notAssigned')} · {selectedComplaint.category[language]} · {selectedComplaint.subcategory[language]}</p>
               <p className="text-sm">{selectedComplaint.officerNotes}</p>
-              {level===0 && !selectedComplaint.assignedEmployee && open(selectedComplaint.status) &&
+              {level===0 && !selectedComplaint.needsIntervention && !selectedComplaint.assignedEmployee && open(selectedComplaint.status) &&
                 <button type="button" disabled={saving} onClick={claim} className="mt-4 rounded-lg bg-[#0D7A6F] px-4 py-2 text-white">{t('staff.claim')}</button>}
               {selectedComplaint.transferRequested && <p>{t('staff.pending')}</p>}
               {owned && <Link className="mt-2 inline-block text-sm font-semibold text-teal-800 underline"
                 to={'/profile/complaints/' + encodeURIComponent(selectedComplaint.id)}>View complaint details</Link>}
+              {owned && !selectedComplaint.transferRequested &&
+                <IncidentPanel key={`incident:${selectedComplaint.id}`} cid={selectedComplaint.id} onChange={()=>setRetry(n=>n+1)}/>}
               {owned && open(selectedComplaint.status) && !selectedComplaint.transferRequested && (
                 <>
                 <Hotspot key={[user.id,selectedComplaint.id,language,selectedComplaint.lastUpdatedAt,revision].join(':')} cid={selectedComplaint.id}/>

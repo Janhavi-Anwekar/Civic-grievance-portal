@@ -7,7 +7,7 @@ import type { LanguageCode } from '../types/common';
 import { apiFetch, ApiError } from '../services/apiClient';
 
 type Point = { lat:number; lon:number };
-type Props = { language:LanguageCode; onApply:(address:string)=>void };
+type Props = { language:LanguageCode; onApply:(address:string,point?:Point)=>void };
 const outline = 'rounded-lg border border-teal-700 px-3 py-2 text-sm font-semibold text-teal-800 disabled:opacity-50';
 const primary = 'rounded-lg bg-[#0D7A6F] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 
@@ -128,7 +128,7 @@ function PickerDialog({language,onApply,close}:Props & {close:()=>void}) {
       {address===null ? <button type="button" className={primary} disabled={!point||!!busy} onClick={lookup}>
         {label(busy==='looking'?'looking':'lookup')}
       </button> : <button type="button" className={primary} disabled={!!busy||address.trim().length<3||address.length>200}
-        onClick={()=>{onApply(address.trim());close();}}>{label('use')}</button>}
+        onClick={()=>{onApply(address.trim(),point ?? undefined);close();}}>{label('use')}</button>}
     </div>
   </dialog>;
 }

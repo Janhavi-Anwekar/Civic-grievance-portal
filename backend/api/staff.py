@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from fastapi import UploadFile
 from services.cases import locked_case, update_status
-from services import duplicate_resolution, escalation
+from services import duplicate_resolution, escalation, incidents
 from schemas.complaint import OfficerComplaintUpdateRequest
 from models.department import Department
 from api.auth import _set_session_cookie
@@ -22,6 +22,7 @@ from models.complaint import Complaint
 from models.staff import Activity, Evidence, Officer, Staff
 from models.user import User
 from services import staff
+from services.assignment import SYSTEM_ACTIONS, destination
 from services.staff import DEPARTMENTS
 
 router = APIRouter(prefix="/staff", tags=["Staff"])
@@ -130,7 +131,8 @@ def manage(employee: str, data: Manage, response: Response, db: Session = Depend
             escalation.release(db, case, now)
             case.assigned_officer_id = case.assigned_at = None
             case.status = "under_review"
-            staff.log(db, admin, "released", case.complaint_id, employee)
+            staff.log(db, admin, "released", case.complaint_id,
+                      destination(case.official_department_id, employee), destination(case.official_department_id))
         db.query(AuthSession).filter_by(user_id=user.user_id, revoked_at=None).update({"revoked_at": now})
     officer.updated_at = now
     staff.log(db, admin, data.action, previous=employee, current=str(data.level) if data.action == "rank" else officer.department_id)
@@ -154,13 +156,22 @@ def security_incidents(response: Response, before: int | None = None,
 @router.get("/activity")
 def history(before: int | None = None, db: Session = Depends(get_db), actor=Depends(reader)):
     employee = db.get(Staff, actor.user_id).employee_id
-    query = db.query(Activity).filter(Activity.employee_id != "SYSTEM")
+    query = db.query(Activity).filter((Activity.employee_id != "SYSTEM") | Activity.action.in_(SYSTEM_ACTIONS))
     if actor.role == "officer":
         query = query.filter_by(employee_id=employee)
     if before:
         query = query.filter(Activity.id < before)
     level = db.query(Officer.escalation_level).filter_by(user_id=actor.user_id).scalar() if actor.role == "officer" else None
-    return {"employee": employee, "level": level, "rows": query.order_by(Activity.id.desc()).limit(100).all()}
+    rows = []
+    for entry in query.order_by(Activity.id.desc()).limit(100):
+        fields = {column.name: getattr(entry, column.name) for column in Activity.__table__.columns}
+        if entry.action == "assigned" and entry.current:
+            # New overrides store one short reason after the destination in the audit value.
+            fields["current"], _, reason = entry.current.partition("\n")
+            if reason:
+                fields["reason"] = reason
+        rows.append(fields)
+    return {"employee": employee, "level": level, "rows": rows}
 
 
 
@@ -206,6 +217,17 @@ def change_task(cid: str, tid: int, data: case_tasks.Change, db: Session = Depen
     return case_tasks.change(db, actor, cid, tid, data)
 
 
+@router.get("/cases/{cid}/incident")
+def incident(cid: str, response: Response, db: Session = Depends(get_db), actor=Depends(reader)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return incidents.details(db, actor, cid)
+
+
+@router.post("/cases/{cid}/incident")
+def incident_review(cid: str, data: incidents.Review, db: Session = Depends(get_db), actor=Depends(writer)):
+    return incidents.decide(db, actor, cid, data)
+
+
 @router.get("/cases/{cid}/duplicates")
 def duplicates(cid: str, response: Response, db: Session = Depends(get_db),
                actor=Depends(require_roles("officer"))):
@@ -230,16 +252,23 @@ class Assignment(BaseModel):
     department: str
     employee: str | None = None
     decline: bool = False
+    reason: str | None = Field(default=None, max_length=120)
 
 
 @router.post("/cases/{cid}/assign")
 def assign(cid: str, data: Assignment, db: Session = Depends(get_db), actor=Depends(manager)):
+    reason = " ".join((data.reason or "").split())
+    if not data.decline and not reason:
+        raise HTTPException(422, "A manual assignment reason is required.")
     if data.department not in DEPARTMENTS:
         raise HTTPException(422, "Unknown department.")
     officer = None
     if data.employee and not data.decline:
         account = db.query(Staff).filter_by(employee_id=data.employee).with_for_update().first()
-        if account and not account.activation_hash and db.get(User, account.user_id).is_active:
+        recipient = db.get(User, account.user_id) if account else None
+        if (recipient and recipient.role == "officer" and recipient.is_active and recipient.is_registered_account
+                and recipient.department_id == DEPARTMENTS[data.department][1]
+                and not account.activation_hash and account.mfa_secret):
             officer = db.query(Officer).filter_by(user_id=account.user_id, department_id=data.department).with_for_update().first()
         if not officer:
             raise HTTPException(409, "Officer unavailable in this department.")
@@ -260,7 +289,7 @@ def assign(cid: str, data: Assignment, db: Session = Depends(get_db), actor=Depe
         case.assigned_officer_id = officer.officer_id if officer else None
         case.assigned_at = datetime.now(timezone.utc) if officer else None
         case.status = "assigned" if officer else "under_review"
-        staff.log(db, actor, "assigned", cid, previous, data.department + " " + (data.employee or ""))
+        staff.log(db, actor, "assigned", cid, previous, destination(data.department, data.employee) + "\n" + reason)
     case.transfer_requested = False
     db.commit()
     return {"success": True}

@@ -12,7 +12,7 @@ from models.category import Category
 from models.complaint import Complaint
 from models.complaint_resolution import ComplaintResolution
 from models.escalation import Escalation
-from models.staff import Officer, Staff
+from models.staff import Activity, Officer, Staff
 from models.user import User
 from services import grievance_guard, resolutions
 
@@ -83,6 +83,13 @@ def advance(db, case, cause, now, reason=None):
                 return False
             raise HTTPException(409, "Assignment changing. Please retry.")
         owner = winner.officer_id if winner else None
+    from services.assignment import destination
+    previous = db.get(Officer, old).account.employee_id if old else None
+    current = winner.account.employee_id if owner else None
+    db.add(Activity(employee_id="SYSTEM", complaint_id=case.complaint_id,
+                    action="escalation_assigned" if owner else "escalation_waiting",
+                    previous=destination(case.official_department_id, previous),
+                    current=destination(case.official_department_id, current)))
     event(db, case, cause, now, level, owner, due, key, reason, not owner)
     case.assigned_officer_id = owner
     case.assigned_at = now if owner else None

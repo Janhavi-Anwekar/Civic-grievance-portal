@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from pydantic import AwareDatetime, BaseModel, Field
 
 from models.category import Category
+from models.incident import Member
 from models.complaint import Complaint
 from schemas.complaint import OfficerComplaintUpdateRequest
 from services import hotspots
@@ -28,6 +29,20 @@ def conflict():
 
 
 def candidates(db, primary):
+    current = db.get(Member, primary.complaint_id)
+    if current and current.state in ("pending", "excluded"):
+        return {}
+    if current:
+        rows = db.query(Complaint).join(Member, Complaint.complaint_id == Member.complaint_id).filter(
+            Member.incident_id == current.incident_id, Complaint.complaint_id != primary.complaint_id,
+            Complaint.official_department_id == primary.official_department_id,
+            Complaint.department_id == primary.department_id, Complaint.category_id == primary.category_id,
+            Complaint.escalation_level == primary.escalation_level, Complaint.transfer_requested.is_(False),
+            Complaint.needs_intervention.is_(False), Complaint.status.notin_((*FINAL, "rejected")),
+            (Complaint.assigned_officer_id.is_(None)) | (Complaint.assigned_officer_id == primary.assigned_officer_id))
+        if primary.status in FINAL or primary.transfer_requested:
+            return {}
+        return {r.complaint_id: r for r in rows}
     site = hotspots.site(primary)
     category = db.get(Category, primary.category_id) if primary.category_id else None
     if not site or primary.status in FINAL or not hotspots.eligible(primary, category):
@@ -41,7 +56,8 @@ def candidates(db, primary):
         Complaint.created_at <= end,
         (Complaint.created_at >= start) | (Complaint.resolved_at >= start),
     ).order_by(Complaint.created_at)
-    same_site = [r for r in rows if hotspots.site(r) == site]
+    same_site = [r for r in rows.filter(~Complaint.complaint_id.in_(db.query(Member.complaint_id)))
+                 if hotspots.site(r) == site]
     # Even an unverified intervening resolution warrants separate manual review.
     boundaries = [r.resolved_at for r in same_site if r.status in FINAL and r.resolved_at]
     found = {}

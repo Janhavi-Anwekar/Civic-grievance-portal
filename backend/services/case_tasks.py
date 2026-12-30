@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from models.case_task import Dependency, Task, TaskEvent
 from models.complaint import Complaint
-from models.staff import Officer, Staff
+from models.staff import Activity, Officer, Staff
 from models.user import User
 from services.cases import locked_case
 from services.staff import DEPARTMENTS, log
@@ -45,11 +45,27 @@ def visible(db, actor):
     waiting, history = defaultdict(list), defaultdict(list)
     for dep in unfinished(db).filter(Dependency.task_id.in_(ids)):
         waiting[dep.task_id].append(dep.prerequisite)
+    # Include earlier stages without disclosing other officers or their work.
+    stages = {}
+    parents = defaultdict(list)
+    for edge in db.query(Dependency).filter(Dependency.complaint_id.in_(
+            {task.complaint_id for task, _ in rows})).order_by(Dependency.task_id):
+        parents[edge.task_id].append(edge.prerequisite)
+        stages[edge.task_id] = max(stages.get(edge.task_id, 1), stages.get(edge.prerequisite, 1) + 1)
+    leads = dict(db.query(Complaint.complaint_id, Complaint.official_department_id).filter(
+        Complaint.complaint_id.in_({task.complaint_id for task, _ in rows})).all())
     if admin:
+        for a in db.query(Activity).filter(Activity.employee_id == "SYSTEM", Activity.action == "auto_task",
+                                           Activity.previous.in_([str(i) for i in ids])):
+            department, _, employee = a.current.partition(" ")
+            history[int(a.previous)].append(dict(actor="SYSTEM", action="created", department=department,
+                                                  employee=employee, note="", at=a.created_at))
         for e in db.query(TaskEvent).filter(TaskEvent.task_id.in_(ids)).order_by(TaskEvent.id):
             history[e.task_id].append(dict(actor=e.actor, action=e.action, department=e.department,
                                            employee=e.employee, note=e.note, at=e.created_at))
     return [dict(id=t.id, cid=t.complaint_id, title=t.title, employee=employee, department=t.department,
+                 primary=t.department == leads[t.complaint_id] if leads[t.complaint_id] else None,
+                 sequence=stages.get(t.id, 1), prerequisites=parents[t.id],
                  deadline=t.deadline, revision=t.revision, waiting=waiting[t.id], escalated=t.escalated,
                  status="blocked" if waiting[t.id] else t.status, history=history[t.id])
             for t, employee in rows]
@@ -121,12 +137,17 @@ def change(db, actor, cid, tid, data):
             raise HTTPException(409, "Already assigned.")
         # An assignment or a new transfer reason is not progress. Only a recorded
         # work milestone starts a new sequence of department visits.
+        initial = db.query(Activity).filter_by(action="auto_task", employee_id="SYSTEM",
+            complaint_id=cid, previous=str(tid)).first()
         visited = set()
         for event in db.query(TaskEvent).filter_by(task_id=tid).order_by(TaskEvent.id.desc()):
             if event.action != "escalated":
                 visited.add(event.department)
             if event.action == "start":
                 break
+        else:
+            if initial:
+                visited.add(initial.current.split()[0])
         if task.department != owner.department_id and owner.department_id in visited:
             task.escalated = True
             action = "escalated"  # Record attempted target, retain actual owner.

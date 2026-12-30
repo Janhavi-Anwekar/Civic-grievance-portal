@@ -34,6 +34,13 @@ interface VoiceInputProps {
   titleOverride?: string;
   subtitleOverride?: string;
   compact?: boolean;
+  composer?: {
+    text: string;
+    hint: string;
+    onChange: (text: string, recorded?: boolean) => void;
+    onLanguage: (language: LanguageCode) => void;
+    manual: () => void;
+  };
 }
 
 export const VoiceInput: React.FC<VoiceInputProps> = ({
@@ -46,6 +53,7 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
   titleOverride,
   subtitleOverride,
   compact = false,
+  composer,
 }) => {
   const { t } = useTranslation();
   const [voiceLang, setVoiceLang] = useState<LanguageCode>(defaultLanguage);
@@ -54,7 +62,8 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
   const [seconds, setSeconds] = useState(0);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [pendingAudio, setPendingAudio] = useState<Blob | null>(null);
-  const [transcript, setTranscript] = useState(initialTranscript);
+  const [localTranscript, setTranscript] = useState(initialTranscript);
+  const transcript = composer?.text ?? localTranscript;
   const [applied, setApplied] = useState(false);
   const [extractedApplied, setExtractedApplied] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -224,7 +233,8 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
         ? { transcript: text, language: voiceLang, result: response.extraction, context: contextKey }
         : null;
       setPendingAudio(null);
-      setTranscript(text);
+      if (composer) composer.onChange([transcript.trimEnd(), text].filter(Boolean).join('\n'), true);
+      else setTranscript(text);
       setUploadConfirmation(t('voice.uploadSuccess'));
       if (response.extraction?.securityNotice) {
         setVoiceNotice(t(response.extraction.securityNotice === 'review' ? 'guard.check' : 'guard.notice'));
@@ -267,7 +277,8 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
 
   const handleReset = () => {
     cached.current = null;
-    setTranscript('');
+    if (composer) composer.onChange('');
+    else setTranscript('');
     setApplied(false);
     setExtractedApplied(false);
     setVoiceNotice('');
@@ -336,7 +347,7 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div hidden={!!composer}>
           <h3 className="text-base font-semibold text-[#0F2942]">
             {titleOverride ?? t('voice.title')}
           </h3>
@@ -353,13 +364,17 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
               htmlFor="voice-sim-lang"
               className="text-xs font-medium text-slate-600"
             >
-              {t('voice.mockLanguageLabel')}:
+              {t(composer ? 'complaintForm.complaintInputLanguage' : 'voice.mockLanguageLabel')}:
             </label>
             <select
               id="voice-sim-lang"
               disabled={isStarting || isRecording || isUploading || isExtracting}
               value={voiceLang}
-              onChange={(e) => setVoiceLang(e.target.value as LanguageCode)}
+              onChange={(e) => {
+                const next = e.target.value as LanguageCode;
+                setVoiceLang(next);
+                composer?.onLanguage(next);
+              }}
               className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800"
             >
               <option value="en">English</option>
@@ -370,18 +385,41 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
         )}
       </div>
 
+      {composer && (
+        <div className="mt-4">
+          <label htmlFor="complaint-draft" className="font-semibold text-[#0F2942]">
+            {t('complaintForm.complaintDescription')}
+          </label>
+          <p id="draft-guide" className="mt-1 text-sm text-slate-600">{composer.hint}</p>
+          <textarea
+            id="complaint-draft"
+            aria-describedby="draft-guide"
+            lang={voiceLang}
+            rows={6}
+            value={transcript}
+            disabled={isStarting || isRecording || isUploading || isExtracting}
+            onChange={e => composer.onChange(e.target.value)}
+            placeholder={t('complaintForm.draftPlaceholder')}
+            className="mt-3 block w-full rounded-t-xl border border-b-0 border-slate-300 bg-white px-4 py-3 text-base focus:outline-teal-700"
+          />
+        </div>
+      )}
+
       {/* Controls */}
       {/* Keep both buttons mounted so switching icons never relies on a translated text node. */}
-      <div translate="no" className="mt-4 flex flex-wrap items-center gap-3">
+      <div translate="no" className={composer
+        ? 'flex flex-wrap items-center justify-end gap-2 rounded-b-xl border border-t-0 border-slate-300 bg-white p-2'
+        : 'mt-4 flex flex-wrap items-center gap-3'}>
         <div hidden={isRecording} className={isRecording ? 'hidden' : 'contents'}>
           <button
             type="button"
             disabled={isStarting || isUploading || isExtracting}
             onClick={handleStart}
+            title={t('voice.startRecording')}
             className="inline-flex items-center gap-2 rounded-lg bg-[#0D7A6F] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#095c54] disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Mic className="h-4 w-4" aria-hidden="true" />
-            <span>{audioUrl ? t('voice.reRecord') : t('voice.startRecording')}</span>
+            <span className={composer && !audioUrl ? 'sr-only' : undefined}>{audioUrl ? t('voice.reRecord') : t('voice.startRecording')}</span>
           </button>
         </div>
         <div hidden={!isRecording} className={isRecording ? 'contents' : 'hidden'}>
@@ -469,6 +507,7 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
 
       {/* Editable Transcript Preview */}
       <div className="mt-4">
+        {!composer && <>
         <label
           htmlFor="voice-transcript-box"
           className="block text-xs font-semibold text-slate-700"
@@ -489,13 +528,14 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
           className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0D7A6F] focus:outline-none"
         />
 
+        </>}
         {(onApplyTranscript || onApplyExtractedFields) && (
           <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
             {onApplyExtractedFields && (
               <button
                 translate="no"
                 type="button"
-                disabled={isStarting || !transcript.trim() || isExtracting || isUploading || isRecording}
+                disabled={isStarting || !!(composer && pendingAudio) || !transcript.trim() || isExtracting || isUploading || isRecording}
                 onClick={handleExtractFields}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D7A6F] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#095d54] disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -505,6 +545,13 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
               </button>
             )}
 
+            {composer && (
+              <button type="button" onClick={composer.manual}
+                disabled={isStarting || isRecording || isUploading || isExtracting || !!pendingAudio}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-[#0F2942] disabled:opacity-50">
+                {t('complaintForm.skipClassification')}
+              </button>
+            )}
             {onApplyTranscript && (
               <button
                 type="button"
@@ -532,11 +579,12 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
         )}
       </div>
 
-      {/* Remote AI Pipeline Transparency Note */}
+      {!composer && (
       <div className="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 bg-white/80 px-3 py-2 text-xs text-slate-600">
         <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-[#0F2942]" aria-hidden="true" />
         <span>{t('voice.futurePipelineNote')}</span>
       </div>
+      )}
     </div>
   );
 };

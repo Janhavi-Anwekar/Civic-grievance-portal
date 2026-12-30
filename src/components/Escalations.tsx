@@ -36,7 +36,7 @@ function Timeline({item}:{item:Entry}) {
   </div>;
 }
 
-export function Escalations({revision,admin=false}:{revision:number;admin?:boolean}) {
+export function Escalations({revision,admin=false,followupsOnly=false}:{revision:number;admin?:boolean;followupsOnly?:boolean}) {
   const {t}=useTranslation();
   const label=(k:string)=>t('sla.'+k);
   const [rows,setRows]=useState<Entry[]>([]);
@@ -64,14 +64,16 @@ export function Escalations({revision,admin=false}:{revision:number;admin?:boole
   }
   const alerts=rows.filter(r=>r.active && (r.intervention || r.level>0));
   return <section className={box} translate="no">
-    <div className="flex flex-wrap justify-between gap-2"><strong>{label('title')}</strong>
+    <div className="flex flex-wrap justify-between gap-2"><strong>{followupsOnly?t('admin.workspace.followups'):label('title')}</strong>
       <button className="underline" onClick={()=>reload(n=>n+1)}>{t('staff.refresh')}</button>
     </div>
     {failed && <p role="alert">{t('staff.error')}</p>}
-    {admin && <SilenceDemo/>}
-    {rows.map(r=>r.active && r.followup && <div className="rounded-lg bg-amber-50 p-3" key={r.cid}>
+    {followupsOnly && <SilenceDemo/>}
+    {followupsOnly && !failed && !rows.some(r=>r.active && r.followup) && <p>{t('admin.workspace.noFollowups')}</p>}
+    {(!admin||followupsOnly) && rows.map(r=>r.active && r.followup && <div className="rounded-lg bg-amber-50 p-3" key={r.cid}>
       <strong>{r.cid}</strong><Notice row={r.followup}/>
     </div>)}
+    {!followupsOnly && <>
     {alerts.length>0 && <div className="rounded-lg bg-amber-50 p-3 text-amber-900" role="status">
       <strong>{label('attention')}</strong>
       {alerts.map(r=><p key={r.cid}>{r.cid} · {r.intervention?label('intervention'):label('level'+r.level)}
@@ -97,6 +99,7 @@ export function Escalations({revision,admin=false}:{revision:number;admin?:boole
         <Timeline item={r}/>
       </details>)}
     </details>
+    </>}
   </section>;
 }
 

@@ -20,7 +20,7 @@ from schemas.complaint import (
     PublicTrackComplaintRequest,
     PublicTrackComplaintResponse,
 )
-from services import complaint_service, rag_retrieval
+from services import complaint_service, incidents, rag_retrieval
 
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
 
@@ -51,6 +51,7 @@ def submit_complaint(
     result = complaint_service.persist_complaint_submission(
         db, payload, authenticated_user=current_user
     )
+    background.add_task(incidents.process, result.complaintId)
     if result.categoryId and result.departmentId:
         background.add_task(rag_retrieval.warm, result.complaintId)
     return result
@@ -93,6 +94,7 @@ def verify_guest_and_submit(
     result = complaint_service.verify_guest_and_submit_complaint(
         db, settings, payload
     )
+    background.add_task(incidents.process, result.complaintId)
     if result.categoryId and result.departmentId:
         background.add_task(rag_retrieval.warm, result.complaintId)
     return result

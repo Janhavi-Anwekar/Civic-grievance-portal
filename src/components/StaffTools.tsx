@@ -1,3 +1,4 @@
+import type { AdminTab } from '../pages/AdminDashboardPage';
 import { Escalations } from './Escalations';
 import { Hotspot, HotspotDemo } from './Hotspot';
 import { Tasks, useTasks } from './Tasks';
@@ -69,7 +70,7 @@ export function StaffLogin() {
   </div>;
 }
 
-interface Entry { id:number; employee_id:string; action:string; complaint_id:string; previous:string; current:string; created_at:string }
+interface Entry { reason?:string; id:number; employee_id:string; action:string; complaint_id:string; previous:string; current:string; created_at:string }
 interface Officer { level:number; employee:string; name:string; department:string; active:boolean; pending:boolean; designation:string; jurisdiction:string }
 export interface Department { code:string; slug:string; name:string; scope:string; jurisdiction:string }
 interface Invite { employee:string; token?:string }
@@ -100,7 +101,7 @@ function SecurityIncidents({ revision }: { revision: number }) {
     return () => controller.abort();
   }, [revision, before, refresh]);
 
-  return <details className={box}>
+  return <details open className={box}>
     <summary className="cursor-pointer font-bold">{t('guard.title')}</summary>
     <button type="button" className={secondary} onClick={() => { setBefore(0); setRefresh(v => v + 1); }}>
       {t('staff.refresh')}
@@ -120,8 +121,12 @@ function SecurityIncidents({ revision }: { revision: number }) {
   </details>;
 }
 
-export function History({ revision = 0 }: {revision?:number}) {
-  const { t } = useTranslation();
+export function History({ revision = 0, initiallyOpen = false, directory = [] }: {
+  revision?:number; initiallyOpen?:boolean; directory?:Department[]
+}) {
+  const { t, i18n } = useTranslation();
+  const {language} = useApp();
+  const [tick,reload] = useState(0);
   const [entries,setEntries] = useState<Entry[]>([]);
   const [before,setBefore] = useState(0);
   const [failed,setFailed] = useState(false);
@@ -131,27 +136,44 @@ export function History({ revision = 0 }: {revision?:number}) {
       .then(data => { if (active) { setEntries(data.rows); setFailed(false); } })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [revision, before]);
-  const label = (v:string) => v && (/^[a-z_]+$/.test(v) ? t('status.'+v) : v);
-  return <details className={box}>
+  }, [revision, before, tick]);
+  useEffect(()=>{
+    if (!initiallyOpen || before) return;
+    const timer=window.setInterval(()=>reload(n=>n+1),30000);
+    return ()=>window.clearInterval(timer);
+  },[initiallyOpen,before]);
+  const label = (v:string) => {
+    if (!v) return '';
+    const [code,employee]=v.split(' ');
+    const dept=directory.find(d=>d.code===code);
+    if(dept && employee) {
+      const name=DEPARTMENTS.find(d=>d.id===dept.slug)?.name[language] ?? (code==='D009'?t('staff.women'):dept.name);
+      return name+' · '+(employee==='-'?t('common.notAssigned'):employee);
+    }
+    if(v==='- -') return t('common.pendingAssignment');
+    return /^[a-z_]+$/.test(v) ? t('status.'+v,{defaultValue:v}) : v;
+  };
+  return <details open={initiallyOpen} className={box}>
     <summary className="cursor-pointer font-bold">{t('staff.history')}</summary>
     {failed && <p role="alert">{t('staff.error')}</p>}
     {entries.map(r => <div key={r.id} className="flex flex-wrap gap-3 border-t border-slate-100 py-2 text-xs">
-      <time>{new Date(r.created_at).toLocaleString()}</time><strong>{r.employee_id}</strong>
+      <time>{new Date(r.created_at).toLocaleString(i18n.language)}</time>
+      <strong>{r.employee_id==='SYSTEM'?t('staff.system'):r.employee_id}</strong>
       <span>{t('staff.'+r.action)}</span><span>{r.complaint_id}</span>
       <span>{label(r.previous)} {r.previous && r.current && '→'} {label(r.current)}</span>
+      {r.reason && <p className="basis-full text-slate-600">{t('staff.reason')} · {r.reason}</p>}
     </div>)}
-    {before>0 && <button className={secondary} onClick={()=>setBefore(0)}>{t('staff.refresh')}</button>}
+    {(initiallyOpen||before>0) && <button className={secondary} onClick={()=>{setBefore(0);reload(n=>n+1);}}>{t('staff.refresh')}</button>}
     {entries.length===100 && <button className={secondary} onClick={()=>setBefore(entries[99].id)}>{t('staff.more')}</button>}
   </details>;
 }
 
-export function EvidencePanel({item}: {item:Complaint}) {
+export function EvidencePanel({item, readOnly = false}: {item:Complaint; readOnly?:boolean}) {
   const {t} = useTranslation();
   const {refreshComplaints} = useApp();
   const [failed,setFailed] = useState(false);
   return <div className="my-3 space-y-2 text-xs">
-    <label className="block">{t('staff.upload')}
+    {!readOnly && <label className="block">{t('staff.upload')}
       <input className={input} type="file" accept="image/png,image/jpeg" onChange={async e=>{
         const file=e.target.files?.[0];
         e.target.value='';
@@ -163,13 +185,15 @@ export function EvidencePanel({item}: {item:Complaint}) {
           setFailed(false); await refreshComplaints();
         } catch {setFailed(true);}
       }}/>
-    </label>
-    {failed && <p role="alert">{t('staff.error')}</p>}
+    </label>}
+    {!readOnly && failed && <p role="alert">{t('staff.error')}</p>}
     {item.evidenceIds?.map(id=><a className="mr-3 underline" key={id} href={API_BASE_URL+'/api/staff/cases/'+item.id+'/evidence/'+id}>{t('staff.evidence')} #{id}</a>)}
   </div>;
 }
 
-export function StaffManagement({updated}: {updated:()=>void}) {
+export function StaffManagement({updated,section,selectSection}: {
+  updated:()=>void; section:AdminTab; selectSection:(tab:AdminTab)=>void;
+}) {
   const { t } = useTranslation();
   const { complaints, refreshComplaints, language } = useApp();
   const [officers,setOfficers] = useState<Officer[]>([]);
@@ -179,14 +203,39 @@ export function StaffManagement({updated}: {updated:()=>void}) {
   const resolutions = useResolutions(revision);
   const board = useTasks(revision);
   const [expanded,setExpanded] = useState<Record<string,boolean>>({});
+  useEffect(()=>{
+    setExpanded({});
+    setMessage('');
+  },[section]);
   const alerts = board.rows.filter(r=>r.escalated);
   const pending = new Set(resolutions.rows.filter(r=>r.status==='pending').map(r=>r.complaintId));
   const privacy = new Set(resolutions.rows.filter(r=>r.problem).map(r=>r.complaintId));
-  const [queue,setQueue] = useState('');
+  const [queues,setQueues] = useState<Record<string,string>>({});
+  const queue=queues[section] || '';
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
   const [target,setTarget] = useState<Record<string,string>>({});
-  const [filter,setFilter] = useState('');
+  const [filters,setFilters] = useState<Record<string,string>>({});
+  const filter=filters[section] || '';
+  const all=section==='complaints';
+  const tasks=section==='tasks';
+  const verify=section==='verification';
+  const hotspots=section==='hotspots';
+  const unowned = complaints.filter(c=>!c.assignedEmployee && !['resolved','closed','rejected'].includes(c.status));
+  const transfers=complaints.filter(c=>c.transferRequested).length;
+  const resolvedIds=new Set(resolutions.rows.map(r=>r.complaintId));
+  const taskIds=new Set(board.rows.map(r=>r.cid));
+  const blockedIds=new Set(alerts.map(r=>r.cid));
+  const visible=complaints.filter(c=>{
+    const closed=['resolved','closed','rejected'].includes(c.status);
+    if (filter && (c.departmentId||'-')!==filter) return false;
+    if (tasks) return queue==='blocked' ? blockedIds.has(c.id) : !closed || taskIds.has(c.id);
+    if (all && queue==='unowned') return !closed && !c.assignedEmployee;
+    if (all && queue==='transfers') return c.transferRequested;
+    if (hotspots) return !closed && !c.transferRequested;
+    if (verify && !resolvedIds.has(c.id)) return false;
+    return !queue || (queue==='pending'?pending:privacy).has(c.id);
+  });
   useEffect(()=>{
     let active=true;
     Promise.all([apiFetch<Officer[]>('/api/staff/officers'),apiFetch<Department[]>('/api/staff/directory')])
@@ -207,21 +256,49 @@ export function StaffManagement({updated}: {updated:()=>void}) {
     } catch {setMessage((data as {action?:string})?.action==='rank'?'sla.rankError':path.endsWith('/assign')?'sla.assignError':'staff.error');return false;}
     finally {setBusy(false);}
   }
-  return <section translate="no" className="my-5 space-y-4">
-    {message && <p role="status" className="sticky top-2 z-10 rounded-lg bg-slate-100 p-2 text-sm">{t(message)}</p>}
-    <Escalations admin revision={revision}/>
-    <HotspotDemo/>
-    {board.failed && <p role="alert">{t('tasks.error')}</p>}
-    {alerts.length>0 && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+  if(section==='users'||section==='categories'||section==='departments') return null;
+  const actions = [
+    ['complaints','staff.noOfficer',unowned.length,'unowned'],
+    ['complaints','admin.workspace.transfers',transfers,'transfers'],
+    ['tasks','admin.workspace.blocked',board.failed?'—':alerts.length,'blocked'],
+    ['verification','resolution.pending',resolutions.failed?'—':pending.size,'pending'],
+    ['verification','admin.workspace.privacy',resolutions.failed?'—':privacy.size,'privacy']
+  ] as const;
+  const reload=()=>{refresh(v=>v+1);updated();void refreshComplaints();};
+  return <section translate="no" className="min-w-0 space-y-4">
+    {message && <p role="status" className="sticky top-20 z-10 rounded-lg bg-slate-100 p-2 text-sm">{t(message)}</p>}
+    {section==='overview' && <div className={box}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-bold">{t('admin.workspace.pending')}</h3>
+        <button className="text-sm font-semibold text-teal-800 underline" onClick={reload}>{t('staff.refresh')}</button>
+      </div>
+      {resolutions.failed && <p role="alert">{t('staff.error')}</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {actions.map(([tab,key,count,view])=><button key={key} type="button"
+          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-left hover:border-teal-600 hover:bg-teal-50"
+          onClick={()=>{
+            setFilters(prev=>({...prev,[tab]:''}));
+            setQueues(prev=>({...prev,[tab]:view}));
+            selectSection(tab);
+          }}>
+          <span>{t(key)}</span><strong className="text-lg text-teal-800">{count}</strong>
+        </button>)}
+      </div>
+    </div>}
+    {(section==='deadlines'||section==='followups') &&
+      <Escalations admin revision={revision} followupsOnly={section==='followups'}/>}
+    {hotspots && <HotspotDemo/>}
+    {board.failed && (section==='overview'||tasks||all) && <p role="alert">{t('tasks.error')}</p>}
+    {(tasks||all) && alerts.length>0 && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-900">
       <strong>{t('tasks.alert')}</strong>
       {alerts.map(r=><p key={r.id}>{r.cid} · #{r.id} {r.title} · {r.employee}</p>)}
     </div>}
-    {invite && <div className={box} role="alert">
+    {section==='officers' && invite && <div className={box} role="alert">
       <strong>{invite.employee}</strong><p>{t('staff.invite')}</p>
       <code className="block break-all">{invite.token}</code>
       <button className={secondary} onClick={()=>setInvite(undefined)}>{t('staff.close')}</button>
     </div>}
-    <details className={box}>
+    {section==='officers' && <details open className={box}>
       <summary className="cursor-pointer font-bold">{t('staff.team')} ({officers.length})</summary>
       <form className="grid gap-3 sm:grid-cols-2" onSubmit={async e=>{
         e.preventDefault();const form=e.currentTarget;
@@ -241,7 +318,7 @@ export function StaffManagement({updated}: {updated:()=>void}) {
           <strong>{o.employee} · {o.name}</strong> · {o.designation} · {o.jurisdiction} · {dept && title(dept)}
           <p>{t(!o.active?'staff.inactive':o.pending?'staff.waiting':'staff.active')} · {t('staff.all')} {cases.length} · {t('status.resolved')} {cases.filter(c=>c.status==='resolved').length}</p>
           <div className="flex flex-wrap gap-2">
-            <label>{t('sla.rank')} <select value={o.level} className={secondary} disabled={busy}
+            <label className="min-w-0">{t('sla.rank')} <select value={o.level} className={secondary+' max-w-full'} disabled={busy}
               onChange={e=>void run('officers/'+o.employee,{action:'rank',level:Number(e.target.value)},'PATCH')}>
               {[0,1,2].map(level=><option key={level} value={level}>{t('sla.level'+level)}</option>)}
             </select></label>
@@ -251,21 +328,32 @@ export function StaffManagement({updated}: {updated:()=>void}) {
           </div>
         </div>;
       })}
-    </details>
-    <details className={box} open>
-      <summary className="cursor-pointer font-bold">{t('staff.all')} ({complaints.length}) · {t('staff.pending')} ({complaints.filter(c=>c.transferRequested).length})</summary>
-      {resolutions.failed && <p role="alert">{t('staff.error')}</p>}
-      <select className={input} aria-label={t('resolution.title')} value={queue} onChange={e=>setQueue(e.target.value)}>
-        <option value="">{t('staff.all')}</option>
-        <option value="pending">{t('resolution.pending')} ({pending.size})</option>
-        <option value="privacy">{t('resolution.approve')} ({privacy.size})</option>
-      </select>
-      <button className={secondary} onClick={()=>{refresh(v=>v+1);void refreshComplaints();}}>{t('staff.refresh')}</button>
-      <select className={input} aria-label={t('staff.department')} onChange={e=>setFilter(e.target.value)}>
+    </details>}
+    {(all||tasks||verify||hotspots) && <div key={section} className={box}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong>{t(verify?'admin.workspace.resolutions':'staff.all')} ({visible.length})
+          {all && <> · {t('staff.pending')} ({transfers})</>}</strong>
+        <button className={secondary} onClick={reload}>{t('staff.refresh')}</button>
+      </div>
+      {(tasks||hotspots) && <p className="text-slate-600">{t(tasks?'admin.workspace.taskHint':'admin.workspace.hotspotHint')}</p>}
+      {(verify||all) && resolutions.failed && <p role="alert">{t('staff.error')}</p>}
+      {(verify||all||tasks) && <select className={input} aria-label={t(tasks?'tasks.title':verify?'resolution.title':'staff.all')} value={queue}
+        onChange={e=>setQueues({...queues,[section]:e.target.value})}>
+        <option value="">{t(verify?'admin.workspace.resolutions':'staff.all')}</option>
+        {all && <option value="unowned">{t('staff.noOfficer')} ({unowned.length})</option>}
+        {all && <option value="transfers">{t('admin.workspace.transfers')} ({transfers})</option>}
+        {tasks ? <option value="blocked">{t('admin.workspace.blocked')} ({alerts.length})</option> : <>
+          <option value="pending">{t('resolution.pending')} ({pending.size})</option>
+          <option value="privacy">{t('admin.workspace.privacy')} ({privacy.size})</option>
+        </>}
+      </select>}
+      <select className={input} aria-label={t('staff.department')} value={filter}
+        onChange={e=>setFilters({...filters,[section]:e.target.value})}>
         <option value="">{t('staff.all')}</option><option value="-">{t('staff.unassigned')}</option>
         {directory.map(d=><option key={d.slug} value={d.slug}>{title(d)} ({complaints.filter(c=>c.departmentId===d.slug).length})</option>)}
       </select>
-      {complaints.filter(c=>(!queue||(queue==='pending'?pending:privacy).has(c.id))&&(!filter||(c.departmentId||'-')===filter)).map(c=>{
+      {!visible.length && <p className="py-4 text-center text-slate-600">{t('common.emptyTitle')}</p>}
+      {visible.map(c=>{
         const dept=directory.find(d=>d.slug===c.departmentId);
         const department=target[c.id]??dept?.code??'';
         const path='cases/'+c.id;
@@ -274,50 +362,62 @@ export function StaffManagement({updated}: {updated:()=>void}) {
           setExpanded(prev=>({...prev,[c.id]:open}));
         }}>
           <summary className="cursor-pointer">{c.id} · {c.title} · {dept?title(dept):t('common.pendingAssignment')} · {c.assignedEmployee||t('common.notAssigned')} · {t('status.'+c.status)} {c.transferRequested&&t('staff.pending')} {pending.has(c.id)&&t('resolution.pending')}</summary>
-          <Link className="text-teal-800 underline" to={'/profile/complaints/' + encodeURIComponent(c.id)}>View complaint details</Link>
+          <Link className="text-teal-800 underline" to={'/profile/complaints/' + encodeURIComponent(c.id)}>{t('admin.workspace.details')}</Link>
           <p className="my-2">{c.description} · {c.location.address}</p>
           <p>{c.category[language]} · {c.subcategory[language]} · {c.officerNotes}</p>
-          {expanded[c.id] && !['resolved','closed','rejected'].includes(c.status) && !c.transferRequested &&
+          {c.needsIntervention && !c.assignedEmployee && <p className="my-2 rounded-lg bg-amber-50 p-3 text-amber-900">{t('tasks.review')}</p>}
+          {(hotspots||all) && expanded[c.id] && !['resolved','closed','rejected'].includes(c.status) && !c.transferRequested &&
             <Hotspot key={[c.id,language,c.lastUpdatedAt,revision].join(':')} cid={c.id}/>}
-          <Tasks board={board} cid={c.id} team={officers} closed={['resolved','closed','rejected'].includes(c.status)}
-            departments={Object.fromEntries(directory.map(d=>[d.code,title(d)]))}/>
-          <form className="my-3 flex flex-wrap gap-2" onSubmit={e=>{
-            e.preventDefault();const employee=new FormData(e.currentTarget).get('employee')||null;
-            void run(path+'/assign',{department,employee});
+          {(tasks||all) && <Tasks board={board} cid={c.id} team={officers} closed={['resolved','closed','rejected'].includes(c.status)}
+            departments={Object.fromEntries(directory.map(d=>[d.code,title(d)]))}/>}
+          {all && <>
+          {!['closed','resolved','rejected'].includes(c.status) && <details open={c.transferRequested || !c.assignedEmployee} className="my-3">
+          <summary className="cursor-pointer font-semibold text-teal-800">{t('staff.override')}</summary>
+          <form className="my-3 flex flex-wrap gap-2" onSubmit={async e=>{
+            e.preventDefault();
+            const form=e.currentTarget;
+            const fields=new FormData(form);
+            const employee=fields.get('employee')||null;
+            const reason=String(fields.get('reason')||'').trim();
+            if(reason && await run(path+'/assign',{department,employee,reason})){
+              (form.elements.namedItem('reason') as HTMLInputElement).value='';
+            }
           }}>
             <select className={input} aria-label={t('staff.department')} required value={department} onChange={e=>setTarget({...target,[c.id]:e.target.value})}><option value="">—</option>{options}</select>
             <select key={department} name="employee" className={input} aria-label={t('staff.employee')} defaultValue={c.assignedEmployee||''}>
               <option value="">{t('staff.inbox')}</option>
               {officers.filter(o=>o.department===department&&o.active&&!o.pending).map(o=><option key={o.employee} value={o.employee}>{o.employee} · {o.name} · {t('sla.level'+o.level)}</option>)}
             </select>
+            <label className="w-full">{t('staff.reason')} *
+              <input name="reason" required maxLength={120} pattern=".*\S.*" className={input} placeholder={t('staff.reasonHint')}/>
+            </label>
             <button className={button} disabled={busy}>{t('staff.assign')}</button>
             {c.transferRequested&&<button type="button" className={secondary} onClick={()=>run(path+'/assign',{department,decline:true})}>{t('staff.decline')}</button>}
           </form>
+          </details>}
           <form className="space-y-2" onSubmit={e=>{
             e.preventDefault();
             const form=e.currentTarget;
             const data=Object.fromEntries(new FormData(form));
-            if (['resolved','closed'].includes(String(data.status))) {
-              data.resolutionDescription=data.officerNotes;
-              delete data.officerNotes;
-            }
             void run(path+'/status',data,'PATCH').then(saved=>{if(saved)form.reset();});
           }}>
-            <select key={c.status} name="status" className={input} defaultValue={c.status} aria-label={t('officer.updateStatus')}>
-              {['submitted','under_review','in_progress','awaiting_citizen','resolved','closed','rejected'].map(s=><option key={s} value={s}
-                disabled={['resolved','closed','rejected'].includes(s)&&board.rows.some(r=>r.cid===c.id&&r.status!=='completed')}>{t('status.'+s)}</option>)}
+            <select key={c.status} name="status" className={input} required defaultValue="" aria-label={t('officer.updateStatus')}>
+              <option value="" disabled>{t('status.'+c.status)}</option>
+              {['submitted','under_review','in_progress','awaiting_citizen','rejected'].filter(s=>s!==c.status).map(s=><option key={s} value={s}
+                disabled={s==='rejected'&&board.rows.some(r=>r.cid===c.id&&r.status!=='completed')}>{t('status.'+s)}</option>)}
             </select>
-            <label>{t('resolution.details')}
-            <textarea className={input} name="officerNotes" required maxLength={1500} placeholder={t('officer.resolutionNoteLabel')}/></label>
             <button className={secondary} disabled={busy||c.transferRequested}>{t('officer.saveUpdate')}</button>
           </form>
-          <ResolutionHistory cid={c.id} history={resolutions} submit={run}/>
-          <EvidencePanel item={c}/>
+          </>}
+          {(verify||all) && <>
+            <ResolutionHistory cid={c.id} history={resolutions} submit={run}/>
+            <EvidencePanel item={c} readOnly/>
+          </>}
         </details>;
       })}
-    </details>
-    <SecurityIncidents revision={revision}/>
-    <History revision={revision}/>
+    </div>}
+    {section==='security' && <SecurityIncidents revision={revision}/>}
+    {section==='history' && <History initiallyOpen revision={revision} directory={directory}/>}
   </section>;
 }
 

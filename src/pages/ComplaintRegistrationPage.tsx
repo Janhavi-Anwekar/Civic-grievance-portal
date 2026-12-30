@@ -9,7 +9,6 @@ import {
   KeyRound,
   Loader2,
   Mic,
-  PenLine,
   RefreshCw,
   Send,
   Trash2,
@@ -60,12 +59,8 @@ const ComplaintDraft: React.FC = () => {
   const navState = (location.state as NavigationPrefillState | null) ?? null;
   const queryDept = searchParams.get('dept') ?? '';
 
-  const [step, setStep] = useState<'choose' | 'voice' | 'form' | 'review' | 'otp' | 'success'>(() => {
-    if (user) return 'form';
-    if (navState?.prefillInputMethod === 'voice') return 'voice';
-    if (navState?.prefillInputMethod === 'text') return 'form';
-    return 'choose';
-  });
+  const [step, setStep] = useState<'choose' | 'form' | 'review' | 'otp' | 'success'>('choose');
+  const [draftText, setDraftText] = useState(navState?.prefillDescription ?? '');
   const [submittedRecord, setSubmittedRecord] = useState<Complaint | null>(null);
   const [ackMessage, setAckMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -81,7 +76,6 @@ const ComplaintDraft: React.FC = () => {
   const [voiceValidationErrors, setVoiceValidationErrors] = useState<Record<string, string>>({});
   const [voiceExtractedOnce, setVoiceExtractedOnce] = useState(false);
   const [showFollowupVoice, setShowFollowupVoice] = useState(false);
-  const [showDirectFill, setShowDirectFill] = useState(false);
   const [correctionFields, setCorrectionFields] = useState<string[]>([]);
   const [isEditingReview, setIsEditingReview] = useState(false);
 
@@ -100,8 +94,9 @@ const ComplaintDraft: React.FC = () => {
     navState?.prefillInputMethod ?? 'text'
   );
   const [inputLanguage, setInputLanguage] = useState<LanguageCode>(language);
-  const { t } = useTranslation(undefined, { lng: step === 'review' ? inputLanguage : language });
+  const { t } = useTranslation(undefined, { lng: step === 'review' || step === 'form' ? inputLanguage : language });
   const [title, setTitle] = useState('');
+  const [coordinationToken, setCoordinationToken] = useState<string>();
   const [categoryId, setCategoryId] = useState<string>();
   const [category, setCategory] = useState('');
   const [subcategory, setSubcategory] = useState('');
@@ -113,6 +108,10 @@ const ComplaintDraft: React.FC = () => {
       ? navState.prefillDescription ?? ''
       : ''
   );
+  const [point,setPoint] = useState<{lat:number;lon:number}>();
+  const [when,setWhen] = useState('');
+  const [approx,setApprox] = useState(false);
+  const [asset,setAsset] = useState('');
   const [complaintLocation, setComplaintLocation] = useState('');
   const [durationOfProblem, setDurationOfProblem] = useState('');
   const [affectedCount, setAffectedCount] = useState('');
@@ -134,7 +133,6 @@ const ComplaintDraft: React.FC = () => {
       setAge(user.age ? String(user.age) : '');
       setGender(user.gender ?? 'prefer_not_to_say');
       setPreferredLanguage(user.preferredLanguage);
-      setStep((prev) => (prev === 'choose' || prev === 'voice' ? 'form' : prev));
     }
   }, [user]);
 
@@ -204,6 +202,10 @@ const ComplaintDraft: React.FC = () => {
         nextErrors.subcategory = t('complaintForm.validation.subcategoryTooShort');
       }
     }
+    if ((when && !(Date.parse(when + ':00+05:30') <= Date.now())) ||
+        (asset.trim() && !/^[A-Za-z0-9_-]{2,48}$/.test(asset.trim()))) {
+      nextErrors.incident = t('incident.invalid');
+    }
     if (description.trim().length < 15) {
       nextErrors.description = t('complaintForm.validation.descriptionRequired');
       missingKeys.push('description');
@@ -232,8 +234,9 @@ const ComplaintDraft: React.FC = () => {
     return Array.from(new Set([...missingKeys]));
   })();
 
-  const mapPicker = <AddressPicker language={step === 'review' ? inputLanguage : language}
-    onApply={address => {
+  const mapPicker = <AddressPicker language={step === 'review' || step === 'form' ? inputLanguage : language}
+    onApply={(address,pin) => {
+      setPoint(pin);
       setComplaintLocation(address);
       setMissingVoiceFields(fields => fields.filter(field => field !== 'locationAddress'));
       setErrors(previous => ({ ...previous, complaintLocation: '' }));
@@ -303,6 +306,7 @@ const ComplaintDraft: React.FC = () => {
     apiFetch<{
       securityNotice?: 'filtered' | 'review';
       reviewDescription?: string;
+      coordinationToken?: string;
       categoryId?: string;
       category?: string;
       subcategory?: string;
@@ -315,6 +319,7 @@ const ComplaintDraft: React.FC = () => {
     ).then(suggestion => {
       if (controller.signal.aborted) return;
       if (suggestion?.securityNotice) setSecurityNotice(suggestion.securityNotice === 'review' ? 'check' : 'notice');
+      if (suggestion?.coordinationToken || suggestion?.categoryId) setCoordinationToken(suggestion.coordinationToken);
       if (suggestion?.reviewDescription) setDescription(suggestion.reviewDescription);
       if (!suggestion?.categoryId || !suggestion.category || !suggestion.subcategory || !suggestion.preferredDepartmentId ||
           (preferredDepartmentId && preferredDepartmentId !== suggestion.preferredDepartmentId)) {
@@ -351,7 +356,7 @@ const ComplaintDraft: React.FC = () => {
   const [pending,setPending] = useState(false);
   const snapshot = {
     fullName, mobileNumber, email, age, gender, preferredLanguage, inputMethod, inputLanguage, title, categoryId, category, subcategory, description, complaintLocation, durationOfProblem, affectedCount, preferredDepartmentId, idempotencyKey, guestSubmissionToken, otpDeliveryMode,
-    step, files:attachments.length>0, time:Date.now(), queued:pending || isSubmitting
+    step, point, when, approx, asset, draftText, voiceExtractedOnce, coordinationToken, files:attachments.length>0, time:Date.now(), queued:pending || isSubmitting
   };
   const [saved,setSaved] = useState<typeof snapshot | null>(() => {
     try {
@@ -365,7 +370,7 @@ const ComplaintDraft: React.FC = () => {
   const [reattach,setReattach] = useState(false);
   const attempts = React.useRef(0);
   const busy = React.useRef(false);
-  const hasDraft = Boolean(title || description || complaintLocation || durationOfProblem ||
+  const hasDraft = Boolean(draftText || title || description || complaintLocation || durationOfProblem ||
     category || subcategory || affectedCount || (!user && (fullName || mobileNumber || email || age)));
   const serialized = JSON.stringify({...snapshot,time:0});
   useEffect(()=>{
@@ -384,13 +389,21 @@ const ComplaintDraft: React.FC = () => {
     setAge(saved.age);
     setGender(saved.gender);
     setPreferredLanguage(saved.preferredLanguage);
+    setDraftText(saved.draftText ?? saved.description);
+    setVoiceExtractedOnce(Boolean(saved.voiceExtractedOnce));
+    if (saved.voiceExtractedOnce) setVoiceTranscript(saved.draftText);
     setInputMethod(saved.inputMethod);
     setInputLanguage(saved.inputLanguage);
     setTitle(saved.title);
+    setCoordinationToken(saved.coordinationToken);
     setCategoryId(saved.categoryId);
     setCategory(saved.category);
     setSubcategory(saved.subcategory);
     setDescription(saved.description);
+    setPoint(saved.point);
+    setWhen(saved.when ?? '');
+    setApprox(saved.approx ?? false);
+    setAsset(saved.asset ?? '');
     setComplaintLocation(saved.complaintLocation);
     setDurationOfProblem(saved.durationOfProblem);
     setAffectedCount(saved.affectedCount);
@@ -400,7 +413,7 @@ const ComplaintDraft: React.FC = () => {
     setOtpDeliveryMode(saved.otpDeliveryMode);
     setReattach(saved.files);
     if(saved.queued && saved.step==='review' && !saved.files && saved.inputMethod==='text') setPending(true);
-    setStep(saved.step==='otp' && saved.guestSubmissionToken ? 'otp' :
+    setStep(saved.step==='choose' ? 'choose' : saved.step==='otp' && saved.guestSubmissionToken ? 'otp' :
       saved.step==='review' && !saved.files ? 'review' : 'form');
     setSaved(null);
   }
@@ -427,12 +440,17 @@ const ComplaintDraft: React.FC = () => {
           preferredLanguage,
         },
     title: title.trim() || undefined,
+    coordinationToken,
     categoryId,
     category: category.trim() || undefined,
     subcategory: subcategory.trim() || undefined,
     description: description.trim(),
     inputLanguage,
+    occurredAt: when ? new Date(when + ':00+05:30').toISOString() : undefined,
+    approximateTime: !!when && approx,
+    infrastructureId: asset.trim() || undefined,
     location: {
+      point,
       address: complaintLocation.trim(),
     },
     durationOfProblem: durationOfProblem.trim(),
@@ -440,7 +458,7 @@ const ComplaintDraft: React.FC = () => {
     preferredDepartmentId: preferredDepartmentId || undefined,
     attachments,
     inputMethod,
-    voiceTranscript: voiceTranscript || undefined,
+    voiceTranscript: inputMethod === 'voice' ? voiceTranscript || undefined : undefined,
     idempotencyKey,
   });
 
@@ -582,8 +600,14 @@ const ComplaintDraft: React.FC = () => {
       prev && voiceExtractedOnce && prev !== transcriptText ? `${prev}\n${transcriptText}` : transcriptText
     );
     if (!voiceExtractedOnce) setInputLanguage(voiceLang);
+    if (step !== 'choose') setDraftText(prev => prev && prev !== transcriptText ? prev + '\n' + transcriptText : transcriptText);
 
     const { citizenFields, complaintFields, missingFields, validationErrors } = extracted;
+    const routingFields = ['description', 'category', 'subcategory', 'preferredDepartmentId'];
+    if (step === 'choose' || extracted.coordinationToken ||
+        extracted.updatedFields?.some(field => routingFields.includes(field))) {
+      setCoordinationToken(extracted.coordinationToken ?? undefined);
+    }
     if (extracted.securityNotice) setSecurityNotice(extracted.securityNotice === 'review' ? 'check' : 'notice');
 
     // Never overwrite authenticated DB user profile from voice extraction.
@@ -600,6 +624,7 @@ const ComplaintDraft: React.FC = () => {
 
     if (complaintFields.title) setTitle(complaintFields.title);
     if (complaintFields.description) setDescription(complaintFields.description);
+    else if (step === 'choose') setDescription('');
     if (extracted.updatedFields?.some(field => field === 'category' || field === 'subcategory')) {
       if (categoryId && !complaintFields.preferredDepartmentId) setPreferredDepartmentId('');
       const classification = extracted.grievance;
@@ -615,6 +640,7 @@ const ComplaintDraft: React.FC = () => {
       setSubcategory(complaintFields.subcategory ?? '');
     }
     if (complaintFields.locationAddress) {
+      if (complaintFields.locationAddress !== complaintLocation) setPoint(undefined);
       setComplaintLocation(complaintFields.locationAddress);
     }
     if (complaintFields.durationOfProblem) {
@@ -632,15 +658,13 @@ const ComplaintDraft: React.FC = () => {
     setVoiceExtractedOnce(true);
     setCorrectionFields([]);
     setErrors({});
-    if (!user && step === 'voice') {
+    if (step === 'choose') {
       setSubmitError('');
-      setInputMethod('voice');
       setStep('form');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     if (missingFields.length === 0) {
       setShowFollowupVoice(false);
-      setShowDirectFill(false);
     }
   };
 
@@ -651,7 +675,7 @@ const ComplaintDraft: React.FC = () => {
   };
 
   const fieldBorder = (field: string) => {
-    if (voiceExtractedOnce && inputMethod === 'voice') {
+    if (voiceExtractedOnce) {
       return liveMissingFields.includes(field) ? 'border-rose-500 bg-rose-50/40' : 'border-slate-300';
     }
     return missingVoiceFields.includes(field) ? 'border-amber-400 bg-amber-50/40' : 'border-slate-300';
@@ -664,6 +688,7 @@ const ComplaintDraft: React.FC = () => {
   };
 
   const resetFormForNew = () => {
+    setCoordinationToken(undefined);
     stopRouting();
     setPreferredDepartmentId('');
     setTitle('');
@@ -672,6 +697,7 @@ const ComplaintDraft: React.FC = () => {
     setSubcategory('');
     setDescription('');
     setVoiceTranscript('');
+    setPoint(undefined); setWhen(''); setAsset(''); setApprox(false);
     setComplaintLocation('');
     setDurationOfProblem('');
     setAffectedCount('');
@@ -687,14 +713,15 @@ const ComplaintDraft: React.FC = () => {
     setVoiceValidationErrors({});
     setVoiceExtractedOnce(false);
     setShowFollowupVoice(false);
-    setShowDirectFill(false);
     setCorrectionFields([]);
     setIsEditingReview(false);
     setErrors({});
     setSubmitError('');
     setAckMessage('');
     setSubmittedRecord(null);
-    setStep(user ? 'form' : 'choose');
+    setDraftText('');
+    setInputMethod('text');
+    setStep('choose');
   };
 
   const reviewClassification = (value: string) =>
@@ -824,7 +851,7 @@ const ComplaintDraft: React.FC = () => {
       <div className="mt-6 grid grid-cols-3 gap-2 rounded-xl border border-slate-200 bg-white p-2 text-xs font-semibold">
         <div
           className={`rounded-lg px-3 py-2 text-center ${
-            step === 'choose' || step === 'form' || step === 'voice'
+            step === 'choose'
               ? 'bg-[#0F2942] text-white'
               : 'bg-emerald-50 text-emerald-800'
           }`}
@@ -835,7 +862,7 @@ const ComplaintDraft: React.FC = () => {
           className={`rounded-lg px-3 py-2 text-center ${
             step === 'choose'
               ? 'bg-slate-100 text-slate-500'
-              : step === 'form' || step === 'voice'
+              : step === 'form'
                 ? 'bg-[#0D7A6F]/15 text-[#0D7A6F]'
                 : 'bg-emerald-50 text-emerald-800'
           }`}
@@ -853,380 +880,34 @@ const ComplaintDraft: React.FC = () => {
         </div>
       </div>
 
-      {step === 'choose' && !user ? (
-        /* PART 1: Initial Input Method Choice for Unregistered Citizens */
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-8">
-          <h2 className="text-xl font-bold text-[#0F2942]">
-            {t('complaintForm.chooseHeading')}
-          </h2>
-          <p className="mt-1.5 text-sm text-slate-600">
-            {t('complaintForm.chooseSubtitle')}
-          </p>
-
-          <div className="mt-6 grid gap-5 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => {
-                setInputMethod('voice');
-                setStep('voice');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="flex flex-col items-start rounded-2xl border-2 border-[#0D7A6F]/30 bg-[#E6F4F2]/40 p-6 text-left transition hover:border-[#0D7A6F] hover:bg-[#E6F4F2]"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0D7A6F] text-white shadow-xs">
-                <Mic className="h-6 w-6" aria-hidden="true" />
-              </div>
-              <h3 className="mt-4 text-lg font-bold text-[#0F2942]">
-                {t('complaintForm.optionVoiceTitle')}
-              </h3>
-              <p className="mt-1.5 text-sm text-slate-600">
-                {t('complaintForm.optionVoiceDesc')}
-              </p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0D7A6F]">
-                {t('complaintForm.optionVoiceAction')} →
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setInputMethod('text');
+      {step === 'choose' ? (
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+          <VoiceInput
+            defaultLanguage={inputLanguage}
+            composer={{
+              text: draftText,
+              hint: t(user ? 'complaintForm.memberHint' : 'complaintForm.guestHint'),
+              onLanguage: setInputLanguage,
+              onChange: (value, recorded) => {
+                setDraftText(value);
+                if (recorded || !value.trim()) setInputMethod(recorded ? 'voice' : 'text');
+              },
+              manual: () => {
+                setDescription(draftText.trim());
                 setStep('form');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="flex flex-col items-start rounded-2xl border-2 border-slate-200 bg-slate-50/70 p-6 text-left transition hover:border-[#0F2942] hover:bg-white"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#0F2942] text-white shadow-xs">
-                <PenLine className="h-6 w-6" aria-hidden="true" />
-              </div>
-              <h3 className="mt-4 text-lg font-bold text-[#0F2942]">
-                {t('complaintForm.optionTextTitle')}
-              </h3>
-              <p className="mt-1.5 text-sm text-slate-600">
-                {t('complaintForm.optionTextDesc')}
-              </p>
-              <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F2942]">
-                {t('complaintForm.optionTextAction')} →
-              </span>
-            </button>
-          </div>
-        </div>
-      ) : step === 'voice' && !user ? (
-        /* PART 2: Dedicated Voice Complaint Flow for Unregistered Citizens */
-        <div className="mt-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setStep('choose')}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2942] hover:underline"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('complaintForm.changeMethod')}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setInputMethod('text');
-                setStep('form');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('complaintForm.optionTextTitle')}
-            </button>
-          </div>
-
-          {/* Step 1: Language Selection */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-            <h2 className="text-base font-bold text-[#0F2942]">
-              {t('complaintForm.voiceLanguageHeading')}
-            </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              {t('complaintForm.voiceLanguageHint')}
-            </p>
-            <div className="mt-3 grid grid-cols-3 gap-2.5 sm:max-w-md">
-              {(
-                [
-                  { code: 'en', label: 'English' },
-                  { code: 'hi', label: 'हिंदी (Hindi)' },
-                  { code: 'mr', label: 'मराठी (Marathi)' },
-                ] as const
-              ).map((langOpt) => (
-                <button
-                  key={langOpt.code}
-                  type="button"
-                  onClick={() => {
-                    setInputLanguage(langOpt.code);
-                    setPreferredLanguage(langOpt.code);
-                  }}
-                  className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition ${
-                    inputLanguage === langOpt.code
-                      ? 'border-[#0D7A6F] bg-[#0D7A6F] text-white shadow-xs'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {langOpt.label}
-                </button>
-              ))}
-            </div>
-          </section>
-
-          {/* Step 2: Speaking Checklist BEFORE Recording */}
-          <section className="rounded-2xl border border-teal-200 bg-[#E6F4F2]/50 p-5 shadow-xs sm:p-6">
-            <h2 className="text-base font-bold text-[#0F2942]">
-              {t('complaintForm.checklistHeading')}
-            </h2>
-            <p className="mt-1 text-xs font-medium text-[#0D7A6F]">
-              {t('complaintForm.checklistNaturalNote')}
-            </p>
-
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-teal-200/80 bg-white p-4">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-[#0F2942]">
-                  {t('complaintForm.checklistPersonalTitle')}
-                </h3>
-                <p className="mt-2 text-[11px] font-bold text-rose-700">
-                  {t('complaintForm.checklistMandatory')}
-                </p>
-                <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-700">
-                  <li>{t('complaintForm.checklistItems.fullName')}</li>
-                  <li>{t('complaintForm.checklistItems.mobileNumber')}</li>
-                </ul>
-                <p className="mt-2.5 text-[11px] font-bold text-slate-500">
-                  {t('complaintForm.checklistOptional')}
-                </p>
-                <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-600">
-                  <li>{t('complaintForm.checklistItems.age')}</li>
-                  <li>{t('complaintForm.checklistItems.gender')}</li>
-                  <li>{t('complaintForm.checklistItems.email')}</li>
-                </ul>
-              </div>
-
-              <div className="rounded-xl border border-teal-200/80 bg-white p-4">
-                <h3 className="text-xs font-bold uppercase tracking-wide text-[#0F2942]">
-                  {t('complaintForm.checklistComplaintTitle')}
-                </h3>
-                <p className="mt-2 text-[11px] font-bold text-rose-700">
-                  {t('complaintForm.checklistMandatory')}
-                </p>
-                <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-700">
-                  <li>{t('complaintForm.checklistItems.description')}</li>
-                  <li>{t('complaintForm.checklistItems.locationAddress')}</li>
-                  <li>{t('complaintForm.checklistItems.durationOfProblem')}</li>
-                </ul>
-                <p className="mt-2.5 text-[11px] font-bold text-slate-500">
-                  {t('complaintForm.checklistOptional')}
-                </p>
-                <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-slate-600">
-                  <li>{t('complaintForm.checklistItems.category')} &amp; {t('complaintForm.checklistItems.subcategory')}</li>
-                  <li>{t('complaintForm.checklistItems.affectedCount')}</li>
-                  <li>{t('complaintForm.checklistItems.preferredDepartment')}</li>
-                </ul>
-              </div>
-            </div>
-          </section>
-
-          {/* Step 3 & 4: Single Main Voice Recorder + Remote Whisper/Qwen Extraction */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-            <VoiceInput
-              hideLanguageSelector
-              defaultLanguage={inputLanguage}
-              initialTranscript={voiceTranscript}
-              extractionContext={
-                voiceExtractedOnce
-                  ? buildCurrentVoiceContext(liveMissingFields, undefined)
-                  : buildCurrentVoiceContext()
-              }
-              onApplyTranscript={(transcriptText, voiceLang) => {
-                setVoiceTranscript(transcriptText);
-                if (!description.trim() || description.trim().length < 15) {
-                  setDescription(transcriptText);
-                }
-                setInputLanguage(voiceLang);
-              }}
-              onApplyExtractedFields={handleApplyVoiceExtraction}
-            />
-
-            {/* Step 5: Iterative Missing / Unclear Fields Collection */}
-            {voiceExtractedOnce && liveMissingFields.length > 0 && (
-              <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-                  <div className="flex-1">
-                    <p className="text-sm font-bold">
-                      {t('complaintForm.missingExtractedTitle')}
-                    </p>
-                    <p className="mt-1 text-amber-900">
-                      {t('complaintForm.missingExtractedHint')}
-                    </p>
-                    <ul className="mt-2.5 flex flex-wrap gap-1.5">
-                      {liveMissingFields.map((key) => (
-                        <li
-                          key={key}
-                          className="rounded-md border border-amber-300 bg-white px-2.5 py-1 font-semibold text-amber-950"
-                        >
-                          {getFieldLabel(key)}
-                          {voiceValidationErrors[key]
-                            ? ` — ${voiceValidationErrors[key]}`
-                            : ''}
-                        </li>
-                      ))}
-                    </ul>
-
-                    <div className="mt-3.5 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowFollowupVoice((prev) => !prev)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D7A6F] px-3.5 py-2 font-semibold text-white hover:bg-[#095d54]"
-                      >
-                        <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                        {showFollowupVoice
-                          ? t('complaintForm.hideFollowupVoiceButton')
-                          : t('complaintForm.recordMissingVoiceButton')}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowDirectFill((prev) => !prev)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3.5 py-2 font-semibold text-[#0F2942] hover:bg-amber-100"
-                      >
-                        <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t('complaintForm.fillDirectlyButton')}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (validateForm()) {
-                            setSubmitError('');
-                            setStep('review');
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          }
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F2942] px-3.5 py-2 font-semibold text-white hover:bg-[#173d61]"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t('complaintForm.revalidateButton')}
-                      </button>
-                    </div>
-
-                    {showFollowupVoice && (
-                      <div className="mt-4">
-                        <VoiceInput
-                          compact
-                          hideLanguageSelector
-                          defaultLanguage={inputLanguage}
-                          titleOverride={t('complaintForm.recordMissingVoiceButton')}
-                          extractionContext={buildCurrentVoiceContext(
-                            liveMissingFields,
-                            undefined
-                          )}
-                          onApplyExtractedFields={handleApplyVoiceExtraction}
-                        />
-                      </div>
-                    )}
-
-                    {showDirectFill && (
-                      <div className="mt-4 grid gap-3 rounded-xl border border-amber-200 bg-white p-4 sm:grid-cols-2">
-                        {liveMissingFields.includes('fullName') && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.fullName')} *
-                            </label>
-                            <input
-                              type="text"
-                              value={fullName}
-                              onChange={(e) => setFullName(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.fullName && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.fullName}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('mobileNumber') && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.mobileNumber')} *
-                            </label>
-                            <input
-                              type="tel"
-                              maxLength={10}
-                              value={mobileNumber}
-                              onChange={(e) => setMobileNumber(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.mobileNumber && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.mobileNumber}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('description') && (
-                          <div className="sm:col-span-2">
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.complaintDescription')} *
-                            </label>
-                            <textarea
-                              rows={3}
-                              value={description}
-                              onChange={(e) => setDescription(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.description && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.description}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('locationAddress') && (
-                          <div className="sm:col-span-2">
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.complaintLocation')} *
-                            </label>
-                            <input
-                              type="text"
-                              maxLength={200}
-                              value={complaintLocation}
-                              onChange={(e) => setComplaintLocation(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {mapPicker}
-                            {errors.complaintLocation && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.complaintLocation}</p>
-                            )}
-                          </div>
-                        )}
-                        {liveMissingFields.includes('durationOfProblem') && (
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              {t('complaintForm.duration')} *
-                            </label>
-                            <input
-                              type="text"
-                              value={durationOfProblem}
-                              onChange={(e) => setDurationOfProblem(e.target.value)}
-                              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                            />
-                            {errors.durationOfProblem && (
-                              <p className="mt-1 text-xs text-rose-600">{errors.durationOfProblem}</p>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
+              },
+            }}
+            onApplyExtractedFields={handleApplyVoiceExtraction}
+          />
+        </section>
       ) : step === 'form' ? (
         <form onSubmit={handleProceedToReview} noValidate className="mt-6 space-y-6">
-          {!user && (
+          {!voiceExtractedOnce && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setStep('choose')}
+                onClick={() => { setDraftText(description); setDescription(''); setStep('choose'); }}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F2942] hover:underline"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1412,73 +1093,11 @@ const ComplaintDraft: React.FC = () => {
               <h2 className="text-lg font-bold text-[#0F2942]">
                 {t('complaintForm.complaintSection')}
               </h2>
-
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1">
-                <button
-                  type="button"
-                  onClick={() => setInputMethod('text')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                    inputMethod === 'text'
-                      ? 'bg-[#0F2942] text-white'
-                      : 'text-slate-700 hover:bg-slate-200/60'
-                  }`}
-                >
-                  <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('complaintForm.inputModeText')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInputMethod('voice')}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                    inputMethod === 'voice'
-                      ? 'bg-[#0D7A6F] text-white'
-                      : 'text-slate-700 hover:bg-slate-200/60'
-                  }`}
-                >
-                  <Mic className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('complaintForm.inputModeVoice')}
-                </button>
-              </div>
             </div>
 
-            {inputMethod === 'voice' && (
+            {voiceExtractedOnce && (
               <div className="mt-4 space-y-4">
-                {!user && !voiceExtractedOnce && (
-                  <div className="rounded-xl border border-teal-200 bg-[#E6F4F2] p-3.5 text-xs text-[#0F2942]">
-                    <p className="font-bold">{t('complaintForm.voiceChecklistTitle')}</p>
-                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700">
-                      <li>{t('complaintForm.voiceChecklistPersonal')}</li>
-                      <li>{t('complaintForm.voiceChecklistComplaint')}</li>
-                    </ul>
-                  </div>
-                )}
-
-                {(user || !voiceExtractedOnce) && (
-                  <VoiceInput
-                    defaultLanguage={inputLanguage}
-                    initialTranscript={voiceTranscript}
-                    extractionContext={
-                      voiceExtractedOnce
-                        ? buildCurrentVoiceContext(
-                            correctionFields.length > 0
-                              ? correctionFields
-                              : liveMissingFields,
-                            correctionFields.length > 0 ? correctionFields : undefined
-                          )
-                        : buildCurrentVoiceContext()
-                    }
-                    onApplyTranscript={(transcriptText, voiceLang) => {
-                      setVoiceTranscript(transcriptText);
-                      if (!description.trim() || description.trim().length < 15) {
-                        setDescription(transcriptText);
-                      }
-                      setInputLanguage(voiceLang);
-                    }}
-                    onApplyExtractedFields={handleApplyVoiceExtraction}
-                  />
-                )}
-
-                {!user && voiceExtractedOnce && liveMissingFields.length > 0 && (
+                {liveMissingFields.length > 0 && (
                   <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
                     <div className="flex items-start gap-2.5">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
@@ -1543,7 +1162,7 @@ const ComplaintDraft: React.FC = () => {
                   </div>
                 )}
 
-                {!user && voiceExtractedOnce && liveMissingFields.length === 0 && (
+                {liveMissingFields.length === 0 && (
                   <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-xs text-emerald-950">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-start gap-2">
@@ -1581,9 +1200,7 @@ const ComplaintDraft: React.FC = () => {
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {[
-                          'fullName',
-                          'mobileNumber',
-                          'email',
+                          ...(!user ? ['fullName', 'mobileNumber', 'email'] : []),
                           'category',
                           'subcategory',
                           'description',
@@ -1769,7 +1386,7 @@ const ComplaintDraft: React.FC = () => {
                       maxLength={200}
                       value={complaintLocation}
                       onChange={(e) => {
-                        setComplaintLocation(e.target.value);
+                        setPoint(undefined); setComplaintLocation(e.target.value);
                         setMissingVoiceFields((prev) =>
                           prev.filter((f) => f !== 'locationAddress')
                         );
@@ -1780,6 +1397,20 @@ const ComplaintDraft: React.FC = () => {
                       }`}
                     />
                     {mapPicker}
+                    <details className="mt-3 space-y-2 rounded-lg border border-slate-200 p-3 text-sm">
+                      <summary className="cursor-pointer font-semibold">{t('incident.optional')}</summary>
+                      <label className="block">{t('incident.when')}
+                        <input className="mt-1 block w-full rounded-lg border p-2" type="datetime-local"
+                          value={when} onChange={e=>setWhen(e.target.value)}/>
+                      </label>
+                      {when && <label className="block"><input type="checkbox" checked={approx}
+                        onChange={e=>setApprox(e.target.checked)}/> {t('incident.approx')}</label>}
+                      <label className="block">{t('incident.asset')}
+                        <input className="mt-1 block w-full rounded-lg border p-2" maxLength={48}
+                          value={asset} onChange={e=>setAsset(e.target.value)}/>
+                      </label>
+                      {errors.incident && <p role="alert" className="text-red-700">{errors.incident}</p>}
+                    </details>
                     {errors.complaintLocation && (
                       <p className="mt-1 text-xs text-rose-600">
                         {errors.complaintLocation}
@@ -2156,7 +1787,7 @@ const ComplaintDraft: React.FC = () => {
                       type="text"
                       maxLength={200}
                       value={complaintLocation}
-                      onChange={(e) => setComplaintLocation(e.target.value)}
+                      onChange={(e) => { setPoint(undefined); setComplaintLocation(e.target.value); }}
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     />
                     {mapPicker}
@@ -2234,6 +1865,8 @@ const ComplaintDraft: React.FC = () => {
                       <dt className="text-xs text-slate-500">{t('complaintForm.complaintLocation')}</dt>
                       <dd className="font-medium text-slate-900">{complaintLocation}</dd>
                       <dd>{mapPicker}</dd>
+                      {when && <><dt>{t('incident.when')}</dt><dd>{when.replace('T',' ')} {approx && t('incident.approx')}</dd></>}
+                      {asset && <><dt>{t('incident.asset')}</dt><dd>{asset}</dd></>}
                     </div>
                     <div>
                       <dt className="text-xs text-slate-500">{t('complaintForm.duration')}</dt>

@@ -12,7 +12,7 @@ from schemas.voice import (
     GrievanceClassification, KNOWN_DEPARTMENT_IDS, VoiceContext, VoiceExtractRequest,
     VoiceExtractResponse, VoiceTranscribeResponse,
 )
-from services import grievance_guard as guard
+from services import coordination, grievance_guard as guard
 from services.department_ids import DEPARTMENTS, OFFICIAL_IDS
 from services.qwen_service import validate_and_normalize_extraction
 from services.whisper_service import receive_voice_upload
@@ -167,6 +167,8 @@ def _extract(data: dict, transcript: str, context: VoiceContext,
     result.complaintFields.officialDepartmentId = OFFICIAL_IDS.get(
         result.complaintFields.preferredDepartmentId or ""
     )
+    if not selected or reclassifying:
+        result.coordinationToken = coordination.issue(data["grievance"], result, transcript)
     result.provider = "grievance_ai"
     questions = data.get("follow_up_questions", [])
     if not authenticated and isinstance(questions, list):

@@ -1,7 +1,8 @@
 import re
 from typing import List, Literal, Optional
 import uuid
-from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
+from datetime import datetime, timezone
+from pydantic import AwareDatetime, AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 LanguageCode = Literal["en", "hi", "mr"]
 GenderOption = Literal["male", "female", "other", "prefer_not_to_say"]
@@ -47,7 +48,13 @@ class CitizenSnapshotIn(BaseModel):
         return value
 
 
+class MapPoint(BaseModel):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lon: float = Field(ge=-180, le=180, allow_inf_nan=False)
+
+
 class ComplaintLocationIn(BaseModel):
+    point: MapPoint | None = None
     address: str = Field(..., min_length=3, max_length=200)
     city: Optional[str] = Field(default=None, max_length=100)
     area: Optional[str] = Field(default=None, max_length=100)
@@ -75,10 +82,12 @@ class TextClassificationRequest(BaseModel):
 
 
 class ClassificationNotice(BaseModel):
+    coordinationToken: str | None = Field(default=None, max_length=150000)
     securityNotice: Literal["filtered", "review"]
 
 
 class TextClassification(BaseModel):
+    coordinationToken: str | None = Field(default=None, max_length=150000)
     reviewDescription: str | None = None
     securityNotice: Literal["filtered", "review"] | None = None
     categoryId: str
@@ -89,6 +98,18 @@ class TextClassification(BaseModel):
 
 
 class ComplaintSubmissionRequest(BaseModel):
+    occurredAt: AwareDatetime | None = None
+    approximateTime: bool = False
+    infrastructureId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{2,48}$")
+
+    @field_validator("occurredAt")
+    @classmethod
+    def past_time(cls, value):
+        if value and value > datetime.now(timezone.utc):
+            raise ValueError("Incident time must not be in the future.")
+        return value
+
+    coordinationToken: str | None = Field(default=None, max_length=150000)
     citizenSnapshot: Optional[CitizenSnapshotIn] = None
     title: Optional[str] = Field(default=None, max_length=200)
     description: str = Field(..., min_length=15, max_length=3000)
@@ -177,7 +198,7 @@ class ComplaintSubmissionResponse(BaseModel):
     categoryId: Optional[str] = None
     success: bool = True
     complaintId: str
-    status: Literal["submitted"] = "submitted"
+    status: Literal["submitted", "assigned"] = "submitted"
     submittedAt: str
     acknowledgement: str
     departmentId: Optional[str]
@@ -228,6 +249,7 @@ class ComplaintSummaryOut(BaseModel):
 
 
 class OfficerComplaintOut(ComplaintSummaryOut):
+    needsIntervention: bool = False
     transferRequested: bool = False
     evidenceIds: list[int] = Field(default_factory=list)
     citizenName: str
