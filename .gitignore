@@ -35,3 +35,10 @@ backend/venv/
 *.njsproj
 *.sln
 *.sw?
+
+# Local runtime and evaluator layout
+.env
+.env.backup
+__pycache__/
+*.pyc
+THE ERRORS/01_Source_Code/Other_Files/nginx/temp/
